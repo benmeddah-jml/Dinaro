@@ -1,9 +1,9 @@
 import { useMemo, useState, FormEvent } from 'react';
-import { Plus, Trash2, Loader2, Check, Archive } from 'lucide-react';
+import { Plus, Trash2, Loader2, Check, Archive, RotateCcw } from 'lucide-react';
 import { useApp } from '@/lib/AppContext';
 import { formatDA, parseAmount } from '@/lib/format';
 import type { Debt, DebtDirection } from '@/lib/types';
-import { addDebt, deleteDebt, updateDebt } from '@/lib/localStore';
+import { addDebt, deleteDebt, updateDebt, unsettledDebt } from '@/lib/localStore';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
 type Tab = DebtDirection | 'archive';
@@ -107,6 +107,23 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
     }
   }
 
+  async function reopen(d: Debt) {
+    setBusy(true);
+    setListError(null);
+    try {
+      await unsettledDebt(d.id);
+      await refreshAll();
+      setTab(d.direction);
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to reopen debt', err);
+      setListError(language === 'ar' ? 'تعذر التحديث، حاول مجددا.' : 'Échec de la mise à jour, réessayez.');
+      showToast(language === 'ar' ? 'تعذر التحديث' : 'Échec de la mise à jour', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(d: Debt) {
     if (!window.confirm(t.confirmDelete)) return;
     try {
@@ -203,14 +220,25 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
             </div>
             <div className="flex justify-end mt-2 gap-1">
               {d.is_settled ? (
-                <button
-                  type="button"
-                  onClick={() => remove(d)}
-                  className="inline-flex items-center gap-1 text-xs text-red-500 hover:bg-red-50 rounded-lg px-2 py-1 transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  {t.delete}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => remove(d)}
+                    className="inline-flex items-center gap-1 text-xs text-red-500 hover:bg-red-50 rounded-lg px-2 py-1 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {t.delete}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reopen(d)}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg px-2.5 py-1 transition disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {d.direction === 'owed_by_me' ? t.unmarkSettled : t.unmarkReceived}
+                  </button>
+                </>
               ) : (
                 <>
                   <button

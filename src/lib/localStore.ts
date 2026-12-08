@@ -48,7 +48,10 @@ export async function loadAll(): Promise<{ fixedExpenses: FixedExpense[]; bills:
     dbGetAll<Debt>(STORE_DEBTS),
   ]);
   fixedCache = fx.sort((a, b) => a.category.localeCompare(b.category));
-  billsCache = bl.sort((a, b) => b.period_month.localeCompare(a.period_month));
+  // Normalize legacy rows so every record carries the new fields.
+  billsCache = bl
+    .map((b) => ({ ...b, recurrence_months: b.recurrence_months ?? 1 }))
+    .sort((a, b) => b.period_month.localeCompare(a.period_month));
   debtsCache = db.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
   return { fixedExpenses: fixedCache, bills: billsCache, debts: debtsCache };
 }

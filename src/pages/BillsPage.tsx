@@ -186,6 +186,22 @@ export default function BillsPage() {
     }
   }
 
+  async function handleUnpay(bill: Bill) {
+    setBusy(true);
+    setRowError(null);
+    try {
+      await unpayBill(bill.id);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to unpay bill', err);
+      setRowError(language === 'ar' ? 'تعذر التحديث، حاول مجددا.' : 'Échec de la mise à jour, réessayez.');
+      showToast(language === 'ar' ? 'تعذر التحديث' : 'Échec de la mise à jour', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function deleteBill(bill: Bill) {
     if (!window.confirm(t.confirmDelete)) return;
     try {
@@ -201,6 +217,12 @@ export default function BillsPage() {
 
   const dueFmt = new Intl.DateTimeFormat(language === 'ar' ? 'ar-DZ' : 'fr-FR', { day: 'numeric', month: 'long' });
   const today = new Date();
+
+  function recurrenceLabel(months: number): string {
+    const n = months || 1;
+    if (n === 1) return `· ${t.everyMonth}`;
+    return `· ${t.everyNMonths.replace('{n}', String(n))}`;
+  }
 
   if (dataLoading && bills.length === 0) return <LoadingState />;
 
@@ -244,15 +266,26 @@ export default function BillsPage() {
                   <p className="text-xs text-neutral-500 mt-0.5">
                     {due ? `${t.dueIn} ${dueFmt.format(due)}` : t.dueDayHint}
                     {b.reminder_days !== null && ` · ${b.reminder_days} ${t.daysBefore}`}
+                    {recurrenceLabel(b.recurrence_months)}
                   </p>
                 </button>
                 <div className="flex flex-col items-end gap-2">
                   <span className="text-sm font-bold text-neutral-900" dir="ltr">{formatDA(b.amount)}</span>
                   {b.is_paid ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                      <Check className="w-3 h-3" />
-                      {t.paid}
-                    </span>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        <Check className="w-3 h-3" />
+                        {t.paid}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleUnpay(b)}
+                        disabled={busy}
+                        className="text-[12px] font-semibold px-3 py-1.5 rounded-full border border-neutral-300 text-neutral-700 hover:bg-neutral-50 active:scale-[0.97] transition disabled:opacity-50"
+                      >
+                        {t.unmarkPaid}
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -429,6 +462,22 @@ export default function BillsPage() {
                 </p>
               </div>
             </div>
+
+            <label className="block text-sm font-medium text-neutral-700 mt-3 mb-1.5" htmlFor="recurrence">
+              {t.recurrence}
+            </label>
+            <select
+              id="recurrence"
+              value={form.recurrence_months}
+              onChange={(e) => setForm((f) => ({ ...f, recurrence_months: Number(e.target.value) }))}
+              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+              {RECURRENCE_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? t.everyMonth : t.everyNMonths.replace('{n}', String(n))}
+                </option>
+              ))}
+            </select>
 
             <div className="flex gap-2 mt-5">
               <button
