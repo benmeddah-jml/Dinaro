@@ -4,7 +4,7 @@ import { useApp } from '@/lib/AppContext';
 import { formatDA, parseAmount, monthKey, billDueDate } from '@/lib/format';
 import { billTypeNames, otherIconNames } from '@/lib/i18n';
 import type { Bill, BillType, OtherBillIcon } from '@/lib/types';
-import { addBill, deleteBill as storeDeleteBill, updateBill } from '@/lib/localStore';
+import { addBill, deleteBill as storeDeleteBill, updateBill, unpayBill, shiftPeriod } from '@/lib/localStore';
 import { billTypeIcons, otherIconMap, BillTypeIcon } from '@/components/icons';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
@@ -21,6 +21,8 @@ const BILL_TYPES: BillType[] = [
 
 const OTHER_ICONS: OtherBillIcon[] = ['star', 'car', 'heart', 'school', 'cart', 'sport'];
 
+const RECURRENCE_OPTIONS = [1, 2, 3, 4, 6, 12];
+
 interface BillForm {
   type: BillType;
   custom_name: string;
@@ -28,6 +30,7 @@ interface BillForm {
   amount: string;
   due_day: string;
   reminder_days: string;
+  recurrence_months: number;
 }
 
 const emptyForm: BillForm = {
@@ -37,6 +40,7 @@ const emptyForm: BillForm = {
   amount: '',
   due_day: '',
   reminder_days: '',
+  recurrence_months: 1,
 };
 
 export default function BillsPage() {
@@ -82,6 +86,7 @@ export default function BillsPage() {
       amount: String(Math.round(Number(b.amount))),
       due_day: b.due_day ? String(b.due_day) : '',
       reminder_days: b.reminder_days !== null && b.reminder_days !== undefined ? String(b.reminder_days) : '',
+      recurrence_months: b.recurrence_months ?? 1,
     });
     setFormError(null);
     setShowForm(true);
@@ -112,6 +117,7 @@ export default function BillsPage() {
         amount: amountParsed,
         due_day: dueDayParsed,
         reminder_days: dueDayParsed !== null ? reminderParsed : null,
+        recurrence_months: RECURRENCE_OPTIONS.includes(form.recurrence_months) ? form.recurrence_months : 1,
       };
       if (editing) {
         await updateBill(editing.id, payload);
@@ -152,10 +158,7 @@ export default function BillsPage() {
     setBusy(true);
     setRowError(null);
     try {
-      const nextMonthNum = Number(bill.period_month.split('-')[1]);
-      const nextYear = Number(bill.period_month.split('-')[0]) + (nextMonthNum === 12 ? 1 : 0);
-      const nextMonth = nextMonthNum === 12 ? 1 : nextMonthNum + 1;
-      const nextPeriod = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+      const nextPeriod = shiftPeriod(bill.period_month, bill.recurrence_months || 1);
       await updateBill(bill.id, { is_paid: true });
       const exists = bills.some(
         (b) => b.type === bill.type && (b.custom_name ?? null) === (bill.custom_name ?? null) && b.period_month === nextPeriod,

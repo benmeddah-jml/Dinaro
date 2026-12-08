@@ -1,56 +1,76 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2, Pencil, Check, X, Loader2 } from 'lucide-react';
 import { useApp } from '@/lib/AppContext';
 import { formatDA, parseAmount, monthKey } from '@/lib/format';
 import { fixedExpenseCategoryNames } from '@/lib/i18n';
-import type { FixedExpense, FixedExpenseCategory } from '@/lib/types';
-import { upsertFixedExpense } from '@/lib/localStore';
+import type { FixedExpense } from '@/lib/types';
+import {
+  upsertFixedExpense,
+  addFixedExpense,
+  updateFixedExpense,
+  renameFixedExpense,
+  deleteFixedExpense,
+} from '@/lib/localStore';
 import { fixedExpenseIcons } from '@/components/icons';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
-const CATEGORIES: FixedExpenseCategory[] = ['food', 'work', 'clothes'];
+/** The three legacy categories always exist and keep their stored data. */
+const LEGACY: { category: 'food' | 'work' | 'clothes'; icon: typeof fixedExpenseIcons.food }[] = [
+  { category: 'food', icon: fixedExpenseIcons.food },
+  { category: 'work', icon: fixedExpenseIcons.work },
+  { category: 'clothes', icon: fixedExpenseIcons.clothes },
+];
 
 export default function ExpensesPage() {
   const { t, language, fixedExpenses, showToast, refreshAll, dataLoading } = useApp();
 
-  const [drafts, setDrafts] = useState<Record<FixedExpenseCategory, string>>({
-    food: '',
-    work: '',
-    clothes: '',
-  });
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newAmount, setNewAmount] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  // Seed drafts from loaded data
   useEffect(() => {
-    const next = { food: '', work: '', clothes: '' };
-    for (const e of fixedExpenses) {
-      next[e.category] = String(Math.round(Number(e.amount)));
-    }
+    const next: Record<string, string> = {};
+    for (const e of fixedExpenses) next[e.id] = String(Math.round(Number(e.amount)));
     setDrafts((prev) => {
-      const unchanged = CATEGORIES.every((c) => prev[c] === next[c]);
+      const keys = Object.keys(next);
+      const unchanged = keys.length === Object.keys(prev).length && keys.every((k) => prev[k] === next[k]);
       return unchanged ? prev : next;
     });
   }, [fixedExpenses]);
 
-  const byCategory = useMemo(() => {
-    const map: Partial<Record<FixedExpenseCategory, FixedExpense>> = {};
-    for (const e of fixedExpenses) map[e.category] = e;
-    return map;
+  const rows = useMemo(() => {
+    const byId = new Map(fixedExpenses.map((e) => [e.id, e]));
+    const ordered: FixedExpense[] = [];
+    // legacy first, in stable order
+    for (const legacy of LEGACY) {
+      const match = fixedExpenses.find((e) => e.category === legacy.category);
+      if (match) ordered.push(match);
+    }
+    for (const e of fixedExpenses) {
+      if (e.category === 'custom' && !ordered.some((o) => o.id === e.id)) ordered.push(e);
+    }
+    void byId;
+    return ordered;
   }, [fixedExpenses]);
 
   const hasChanges = useMemo(
     () =>
-      CATEGORIES.some((c) => {
-        const stored = byCategory[c];
-        const storedVal = stored ? String(Math.round(Number(stored.amount))) : '';
-        return (drafts[c] || '') !== storedVal && drafts[c].trim() !== '';
+      rows.some((e) => {
+        const storedVal = String(Math.round(Number(e.amount)));
+        return (drafts[e.id] || '') !== storedVal && (drafts[e.id] ?? '').trim() !== '';
       }),
-    [drafts, byCategory],
+    [drafts, rows],
   );
 
   const monthlyTotal = useMemo(
-    () => CATEGORIES.reduce((s, c) => s + (parseAmount(drafts[c]) ?? Number(byCategory[c]?.amount ?? 0)), 0),
-    [drafts, byCategory],
+    () => rows.reduce((s, e) => s + (parseAmount(drafts[e.id]) ?? Number(e.amount)), 0),
+    [drafts, rows],
   );
 
   const monthLabel = (m: string | null) => {
@@ -65,26 +85,26 @@ export default function ExpensesPage() {
     }
   };
 
+  const displayName = (e: FixedExpense): string =>
+    e.category === 'custom' ? e.name ?? '' : fixedExpenseCategoryNames[e.category][language];
+
   async function handleSave() {
     if (!hasChanges) return;
     setSaving(true);
     setError(null);
     try {
       const nowMonth = monthKey();
-      const savedDrafts = { ...drafts };
-      for (const c of CATEGORIES) {
-        const stored = byCategory[c];
-        const storedVal = stored ? String(Math.round(Number(stored.amount))) : '';
-        const draftVal = drafts[c].trim();
+      for (const e of rows) {
+        const storedVal = String(Math.round(Number(e.amount)));
+        const draftVal = (drafts[e.id] ?? '').trim();
         if (draftVal === storedVal) continue;
         const parsed = parseAmount(draftVal);
         if (parsed === null) continue;
-        await upsertFixedExpense(c, parsed, nowMonth);
+        await upsertFixedExpense(e.id, parsed, nowMonth);
       }
       await refreshAll();
       showToast(t.saved);
       setError(null);
-      void savedDrafts;
     } catch (err) {
       console.error('Failed to save fixed expenses', err);
       setError(language === 'ar' ? 'تعذر الحفظ، لم تُخزَّن التغييرات. حاول مجددا.' : 'Échec de l\u2019enregistrement, les modifications n\u2019ont pas été sauvegardées. Réessayez.');
@@ -94,45 +114,200 @@ export default function ExpensesPage() {
     }
   }
 
+  async function handleAdd() {
+    const parsed = parseAmount(newAmount);
+    if (!newName.trim() || parsed === null || parsed <= 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await addFixedExpense(newName, parsed, monthKey());
+      await refreshAll();
+      showToast(t.saved);
+      setShowAdd(false);
+      setNewName('');
+      setNewAmount('');
+    } catch (err) {
+      console.error('Failed to add expense category', err);
+      const dup = err instanceof Error && (err.message === 'duplicate' || err.message === 'invalid_name');
+      setError(
+        dup
+          ? t.duplicateName
+          : language === 'ar'
+            ? 'تعذر الحفظ، حاول مجددا.'
+            : 'Échec de l\u2019enregistrement, réessayez.',
+      );
+      showToast(language === 'ar' ? 'تعذر الحفظ' : 'Échec de l\u2019enregistrement', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRename(e: FixedExpense) {
+    if (!renameValue.trim()) return;
+    setBusy(true);
+    try {
+      await renameFixedExpense(e.id, renameValue);
+      await refreshAll();
+      showToast(t.saved);
+      setRenamingId(null);
+    } catch (err) {
+      console.error('Failed to rename expense', err);
+      showToast(language === 'ar' ? 'تعذر التعديل' : 'Échec de la modification', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(e: FixedExpense) {
+    if (!window.confirm(t.confirmDelete)) return;
+    setBusy(true);
+    try {
+      await deleteFixedExpense(e.id);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to delete expense', err);
+      showToast(language === 'ar' ? 'تعذر الحذف' : 'Échec de la suppression', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (dataLoading && fixedExpenses.length === 0) return <LoadingState />;
 
   return (
     <div>
-      <PageHeader title={t.expensesTitle} subtitle={t.expensesSubtitle} />
-      <p className="text-xs text-neutral-500 bg-blue-50 border border-blue-100 rounded-xl px-3.5 py-2.5 mb-4">
-        {t.rentNote}
-      </p>
+      <PageHeader
+        title={t.expensesTitle}
+        subtitle={t.expensesSubtitle}
+        action={
+          <button
+            type="button"
+            onClick={() => { setShowAdd((v) => !v); setError(null); }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-700 active:scale-[0.98] transition"
+          >
+            {showAdd ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {showAdd ? t.cancel : t.addExpense}
+          </button>
+        }
+      />
+
+      {showAdd && (
+        <Card className="p-4 mb-4">
+          <label className="block text-sm font-medium text-neutral-700 mb-1.5" htmlFor="expenseName">
+            {t.expenseName} <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="expenseName"
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={t.expenseNamePlaceholder}
+            className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          />
+          <label className="block text-sm font-medium text-neutral-700 mt-3 mb-1.5" htmlFor="expenseAmount">
+            {t.amount} <span className="text-red-500">*</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="expenseAmount"
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              value={newAmount}
+              onChange={(e) => setNewAmount(e.target.value.replace(/[^\d\s]/g, ''))}
+              placeholder={t.amountPlaceholder}
+              className="flex-1 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm font-semibold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            />
+            <span className="text-sm font-bold text-neutral-400">DA</span>
+          </div>
+          <PrimaryButton
+            onClick={handleAdd}
+            disabled={busy || !newName.trim() || (parseAmount(newAmount) ?? 0) <= 0}
+            className="w-full mt-4"
+          >
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+            {t.add}
+          </PrimaryButton>
+        </Card>
+      )}
 
       {error && (
         <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">{error}</div>
       )}
 
       <div className="space-y-3">
-        {CATEGORIES.map((c) => {
-          const stored = byCategory[c];
-          const Icon = fixedExpenseIcons[c];
+        {rows.map((e) => {
+          const isLegacy = e.category !== 'custom';
+          const Icon = isLegacy ? fixedExpenseIcons[e.category as 'food' | 'work' | 'clothes'] : fixedExpenseIcons.food;
           return (
-            <Card key={c} className="p-4">
+            <Card key={e.id} className="p-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5" />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-neutral-900">{fixedExpenseCategoryNames[c][language]}</p>
-                  <p className="text-xs text-neutral-500 mt-0.5">
-                    {t.lastChange}: {monthLabel(stored?.last_changed_month ?? null)}
-                  </p>
-                </div>
+                {renamingId === e.id ? (
+                  <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={renameValue}
+                      onChange={(ev) => setRenameValue(ev.target.value)}
+                      className="flex-1 min-w-0 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRename(e)}
+                      disabled={busy}
+                      className="p-2 rounded-xl text-emerald-600 hover:bg-emerald-50 transition disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenamingId(null)}
+                      className="p-2 rounded-xl text-neutral-500 hover:bg-neutral-100 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-neutral-900 truncate">{displayName(e)}</p>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      {t.lastChange}: {monthLabel(e.last_changed_month)}
+                    </p>
+                  </div>
+                )}
+                {!isLegacy && renamingId !== e.id && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setRenamingId(e.id); setRenameValue(e.name ?? ''); }}
+                      className="p-2 rounded-xl text-neutral-400 hover:text-blue-600 hover:bg-blue-50 transition"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(e)}
+                      disabled={busy}
+                      className="p-2 rounded-xl text-neutral-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
               <div className="mt-3 flex items-center gap-2">
                 <input
                   type="text"
                   inputMode="numeric"
                   dir="ltr"
-                  value={drafts[c]}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/[^\d\s]/g, '');
-                    setDrafts((d) => ({ ...d, [c]: v }));
+                  value={drafts[e.id] ?? ''}
+                  onChange={(ev) => {
+                    const v = ev.target.value.replace(/[^\d\s]/g, '');
+                    setDrafts((d) => ({ ...d, [e.id]: v }));
                   }}
                   placeholder={t.amountPlaceholder}
                   className="flex-1 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm font-semibold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"

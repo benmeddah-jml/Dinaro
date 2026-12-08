@@ -2,8 +2,6 @@ export type Language = 'ar' | 'fr';
 
 export type Direction = 'rtl' | 'ltr';
 
-export type FixedExpenseCategory = 'food' | 'work' | 'clothes';
-
 export type BillType =
   | 'electricity'
   | 'water'
@@ -18,10 +16,16 @@ export type OtherBillIcon = 'star' | 'car' | 'heart' | 'school' | 'cart' | 'spor
 
 export type DebtDirection = 'owed_by_me' | 'owed_to_me';
 
+/**
+ * A monthly fixed expense. The three legacy categories ('food', 'work',
+ * 'clothes') keep their original `category` values; user-created categories
+ * use `category: 'custom'` with a free-text `name`.
+ */
 export interface FixedExpense {
   id: string;
   user_id?: string;
-  category: FixedExpenseCategory;
+  category: 'food' | 'work' | 'clothes' | 'custom';
+  name?: string;
   amount: number;
   last_changed_month: string | null;
   created_at: string;
@@ -37,6 +41,8 @@ export interface Bill {
   amount: number;
   due_day: number | null;
   reminder_days: number | null;
+  /** Months between occurrences: 1, 2, 3, 4, 6 or 12. Defaults to 1. */
+  recurrence_months: number;
   is_paid: boolean;
   period_month: string;
   created_at: string;

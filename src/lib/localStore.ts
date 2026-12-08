@@ -66,7 +66,7 @@ export async function addBill(bill: Omit<Bill, 'id' | 'created_at' | 'updated_at
     throw new Error('duplicate');
   }
   const now = new Date().toISOString();
-  const row: Bill = { ...bill, id: newId(), created_at: now, updated_at: now };
+  const row: Bill = { recurrence_months: 1, ...bill, id: newId(), created_at: now, updated_at: now };
   await dbPut(STORE_BILLS, row);
   const confirmed = await dbGet<Bill>(STORE_BILLS, row.id);
   if (!confirmed) throw new Error('write_not_confirmed');
@@ -130,29 +130,105 @@ export function getCachedDebts(): Debt[] {
   return debtsCache;
 }
 
+/**
+ * Roll back a paid bill to unpaid. If "mark paid" created a future occurrence
+ * for the same cycle, and that future occurrence is still untouched (unpaid,
+ * never edited), remove it so no duplicate stays behind. Future occurrences
+ * that were already modified or paid are kept.
+ */
+export async function unpayBill(id: string): Promise<void> {
+  const row = billsCache.find((b) => b.id === id);
+  if (!row) throw new Error('not_found');
+  const nextPeriod = shiftPeriod(row.period_month, row.recurrence_months || 1);
+  const staleFuture = billsCache.find(
+    (b) =>
+      b.id !== row.id &&
+      b.type === row.type &&
+      (b.custom_name ?? null) === (row.custom_name ?? null) &&
+      b.period_month === nextPeriod &&
+      !b.is_paid,
+  );
+  await updateBill(id, { is_paid: false });
+  if (staleFuture) {
+    await deleteBill(staleFuture.id);
+  }
+}
+
+/** Reopen a settled debt: it returns to its original tab with all fields intact. */
+export async function unsettledDebt(id: string): Promise<void> {
+  const row = debtsCache.find((d) => d.id === id);
+  if (!row) throw new Error('not_found');
+  await updateDebt(id, { is_settled: false, settled_at: null });
+}
+
+/** Months between occurrences: 1, 2, 3, 4, 6 or 12. Defaults to 1. */
+export function shiftPeriod(periodMonth: string, months: number): string {
+  const [y, m] = periodMonth.split('-').map(Number);
+  const total = (y * 12 + (m - 1)) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return `${ny}-${String(nm).padStart(2, '0')}`;
+}
+
+// ---------- Flexible fixed expenses ----------
+
+export async function addFixedExpense(name: string, amount: number, lastChangedMonth: string): Promise<FixedExpense> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('invalid_name');
+  const all = await dbGetAll<FixedExpense>(STORE_FIXED);
+  if (all.some((e) => (e.name ?? e.category).trim().toLowerCase() === trimmed.toLowerCase())) {
+    throw new Error('duplicate');
+  }
+  const now = new Date().toISOString();
+  const row: FixedExpense = {
+    id: newId(),
+    category: 'custom',
+    name: trimmed,
+    amount,
+    last_changed_month: lastChangedMonth,
+    created_at: now,
+    updated_at: now,
+  };
+  await dbPut(STORE_FIXED, row);
+  const confirmed = await dbGet<FixedExpense>(STORE_FIXED, row.id);
+  if (!confirmed) throw new Error('write_not_confirmed');
+  fixedCache = [...fixedCache, row].sort((a, b) => a.id.localeCompare(b.id));
+  return row;
+}
+
+export async function renameFixedExpense(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('invalid_name');
+  await updateFixedExpense(id, { name: trimmed });
+}
+
+export async function updateFixedExpense(id: string, changes: Partial<FixedExpense>): Promise<void> {
+  const row = fixedCache.find((e) => e.id === id);
+  if (!row) throw new Error('not_found');
+  const updated: FixedExpense = { ...row, ...changes, updated_at: new Date().toISOString() };
+  await dbPut(STORE_FIXED, updated);
+  fixedCache = fixedCache.map((e) => (e.id === id ? updated : e));
+}
+
+export async function deleteFixedExpense(id: string): Promise<void> {
+  await dbDelete(STORE_FIXED, id);
+  fixedCache = fixedCache.filter((e) => e.id !== id);
+}
+
 export async function upsertFixedExpense(
-  category: FixedExpense['category'],
+  id: string,
   amount: number,
   lastChangedMonth: string,
 ): Promise<void> {
   const all = await dbGetAll<FixedExpense>(STORE_FIXED);
-  const existing = all.find((e) => e.category === category);
-  if (existing) {
-    const updated: FixedExpense = { ...existing, amount, last_changed_month: lastChangedMonth, updated_at: new Date().toISOString() };
-    await dbPut(STORE_FIXED, updated);
-    fixedCache = fixedCache.map((e) => (e.id === existing.id ? updated : e));
-  } else {
-    const now = new Date().toISOString();
-    const row: FixedExpense = {
-      id: newId(),
-      category,
-      amount,
-      last_changed_month: lastChangedMonth,
-      created_at: now,
-      updated_at: now,
-      user_id: '',
-    };
-    await dbPut(STORE_FIXED, row);
-    fixedCache = [...fixedCache, row];
-  }
+  const existing = all.find((e) => e.id === id);
+  if (!existing) throw new Error('not_found');
+  const updated: FixedExpense = {
+    ...existing,
+    amount,
+    last_changed_month: lastChangedMonth,
+    updated_at: new Date().toISOString(),
+  };
+  await dbPut(STORE_FIXED, updated);
+  fixedCache = fixedCache.map((e) => (e.id === id ? updated : e));
 }
