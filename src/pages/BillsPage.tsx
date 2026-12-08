@@ -435,7 +435,7 @@ export default function BillsPage() {
               >
                 {t.cancel}
               </button>
-              <PrimaryButton disabled={!formValid || busy} className="flex-1">
+              <PrimaryButton type="submit" disabled={!formValid || busy} className="flex-1">
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t.save}
               </PrimaryButton>
