@@ -1,25 +1,23 @@
 {
-  "name": "ماليتي — Mon Budget",
-  "short_name": "ماليتي",
-  "description": "Personal finance manager (DZD)",
+  "name": "Dinaro — Gestion des finances personnelles",
+  "short_name": "Dinaro",
+  "description": "Gérez vos dépenses fixes, factures récurrentes et dettes en dinar algérien. Fonctionne hors ligne.",
   "start_url": "/",
+  "scope": "/",
+  "id": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
   "background_color": "#f5f5f4",
   "theme_color": "#2563eb",
-  "dir": "auto",
   "lang": "ar",
+  "dir": "auto",
+  "categories": ["finance", "productivity"],
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

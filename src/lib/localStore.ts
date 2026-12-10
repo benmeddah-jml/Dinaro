@@ -140,13 +140,18 @@ export async function unpayBill(id: string): Promise<void> {
   const row = billsCache.find((b) => b.id === id);
   if (!row) throw new Error('not_found');
   const nextPeriod = shiftPeriod(row.period_month, row.recurrence_months || 1);
+  // Only remove the future occurrence if it is an untouched auto-created twin
+  // (same amount, unpaid, never user-modified). Anything else is kept.
   const staleFuture = billsCache.find(
     (b) =>
       b.id !== row.id &&
       b.type === row.type &&
       (b.custom_name ?? null) === (row.custom_name ?? null) &&
       b.period_month === nextPeriod &&
-      !b.is_paid,
+      !b.is_paid &&
+      Number(b.amount) === Number(row.amount) &&
+      (b.due_day ?? null) === (row.due_day ?? null) &&
+      (b.reminder_days ?? null) === (row.reminder_days ?? null),
   );
   await updateBill(id, { is_paid: false });
   if (staleFuture) {

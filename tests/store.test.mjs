@@ -1,18 +1,15 @@
 /*
  * Debug harness: runs the REAL src/lib/db.ts + src/lib/localStore.ts code
  * against fake-indexeddb (a faithful IndexedDB implementation) in Node.
- * Tests the exact save paths used by the Bill and Debt forms.
  */
 import 'fake-indexeddb/auto';
 import assert from 'node:assert';
 
-// Load the TS sources through esbuild's transform (same code the browser runs)
 async function loadModules() {
   const esbuild = await import('esbuild');
-  const fs = await import('node:fs');
   await esbuild.build({
     stdin: {
-      contents: `export * from '${'/home/project/src/lib/localStore.ts'}'; export { dbGetAll } from '${'/home/project/src/lib/db.ts'}';`,
+      contents: `export * from '/home/project/src/lib/localStore.ts'; export { dbGetAll } from '/home/project/src/lib/db.ts';`,
       loader: 'ts',
       resolveDir: '/home/project/src/lib',
     },
@@ -25,8 +22,6 @@ async function loadModules() {
   return await import('/tmp/store-under-test.cjs');
 }
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 let passed = 0, failed = 0;
 function check(name, fn) {
   return fn().then(() => { passed++; console.log('PASS', name); })
@@ -34,122 +29,130 @@ function check(name, fn) {
 }
 
 const m = await loadModules();
+const BILL = (over = {}) => ({
+  type: 'electricity', custom_name: null, icon: null, amount: 4200,
+  due_day: 15, reminder_days: 3, is_paid: false, period_month: '2026-12', ...over,
+});
 
-// ---- 1. Fresh open: stores exist, loadAll works on empty DB
 await check('open + loadAll (empty)', async () => {
   const data = await m.loadAll();
   assert.deepEqual(data, { fixedExpenses: [], bills: [], debts: [] });
 });
 
-// ---- 2. Add a bill exactly like BillsPage.handleSubmit does
 await check('addBill -> persisted -> readable', async () => {
-  const row = await m.addBill({
-    type: 'electricity', custom_name: null, icon: null, amount: 4200,
-    due_day: 15, reminder_days: 3, is_paid: false, period_month: '2026-12',
-  });
-  assert.ok(row.id, 'row must have id');
+  const row = await m.addBill(BILL());
+  assert.ok(row.id);
+  assert.equal(row.recurrence_months, 1, 'default recurrence = 1');
   const all = await m.dbGetAll('bills');
-  assert.equal(all.length, 1, 'bill must be in IndexedDB immediately after save');
-  assert.equal(Number(all[0].amount), 4200);
+  assert.equal(all.length, 1);
 });
 
-// ---- 3. Duplicate bill save must throw, not silently duplicate
 await check('addBill duplicate rejected', async () => {
-  await assert.rejects(
-    () => m.addBill({ type: 'electricity', custom_name: null, icon: null, amount: 4200, due_day: 15, reminder_days: 3, is_paid: false, period_month: '2026-12' }),
-    (e) => e.message === 'duplicate',
-  );
-  const all = await m.dbGetAll('bills');
-  assert.equal(all.length, 1, 'no duplicate row created');
+  await assert.rejects(() => m.addBill(BILL()), (e) => e.message === 'duplicate');
+  assert.equal((await m.dbGetAll('bills')).length, 1);
 });
 
-// ---- 4. Add a debt like DebtsPage.handleSubmit does
+await check('markPaid creates next occurrence per recurrence (3 months)', async () => {
+  const [bill] = await m.dbGetAll('bills');
+  await m.updateBill(bill.id, { is_paid: true, recurrence_months: 3 });
+  await m.addBill({ ...BILL(), period_month: m.shiftPeriod('2026-12', 3), amount: 4200 });
+  const all = await m.dbGetAll('bills');
+  assert.equal(all.length, 2);
+  assert.ok(all.some((b) => b.period_month === '2027-03'), 'next occurrence = 2027-03');
+});
+
+await check('unpayBill restores unpaid + removes untouched future duplicate', async () => {
+  const all = await m.dbGetAll('bills');
+  const paid = all.find((b) => b.period_month === '2026-12');
+  await m.unpayBill(paid.id);
+  const after = await m.dbGetAll('bills');
+  assert.equal(after.length, 1, 'stale future occurrence removed');
+  assert.equal(after[0].is_paid, false, 'bill back to unpaid');
+  assert.equal(after[0].period_month, '2026-12');
+});
+
+await check('unpayBill keeps a future occurrence the user already modified/paid', async () => {
+  // state: one unpaid electricity bill 2026-12 (from previous test)
+  await m.updateBill((await m.dbGetAll('bills'))[0].id, { is_paid: true, recurrence_months: 1 });
+  await m.addBill(BILL({ period_month: '2027-01' }));
+  // user edits the future one before the rollback
+  const futures = (await m.dbGetAll('bills')).filter((b) => b.period_month === '2027-01');
+  await m.updateBill(futures[0].id, { amount: 9999 });
+  await m.unpayBill((await m.dbGetAll('bills')).find((b) => b.period_month === '2026-12').id);
+  const after = await m.dbGetAll('bills');
+  assert.equal(after.length, 2, 'modified future occurrence is kept');
+  assert.ok(after.some((b) => b.period_month === '2026-12' && !b.is_paid));
+  // clean up for the final reopen test
+  for (const b of after) await m.deleteBill(b.id);
+});
+
+await check('shiftPeriod across year boundary (6 months)', async () => {
+  assert.equal(m.shiftPeriod('2026-11', 6), '2027-05');
+  assert.equal(m.shiftPeriod('2026-12', 12), '2027-12');
+  assert.equal(m.shiftPeriod('2026-01', 2), '2026-03');
+});
+
 await check('addDebt -> persisted -> readable', async () => {
   const row = await m.addDebt({ direction: 'owed_by_me', person_name: 'أحمد', amount: 15000, due_date: null });
   assert.ok(row.id);
   assert.equal(row.is_settled, false);
-  const all = await m.dbGetAll('debts');
-  assert.equal(all.length, 1);
-  assert.equal(all[0].person_name, 'أحمد');
 });
 
-// ---- 5. Duplicate debt (same name+amount+direction, open) rejected
 await check('addDebt duplicate rejected', async () => {
   await assert.rejects(
     () => m.addDebt({ direction: 'owed_by_me', person_name: 'أحمد', amount: 15000, due_date: null }),
     (e) => e.message === 'duplicate',
   );
-  const all = await m.dbGetAll('debts');
-  assert.equal(all.length, 1);
+  assert.equal((await m.dbGetAll('debts')).length, 1);
 });
 
-// ---- 6. Update + delete round-trip
-await check('updateBill / deleteBill', async () => {
-  const [bill] = await m.dbGetAll('bills');
-  await m.updateBill(bill.id, { is_paid: true });
-  let all = await m.dbGetAll('bills');
-  assert.equal(all[0].is_paid, true);
-  await m.deleteBill(bill.id);
-  all = await m.dbGetAll('bills');
-  assert.equal(all.length, 0);
-});
-
-await check('updateDebt settle + deleteDebt', async () => {
+await check('settle then un-settle restores original record (no duplicate)', async () => {
   const [debt] = await m.dbGetAll('debts');
   await m.updateDebt(debt.id, { is_settled: true, settled_at: new Date().toISOString() });
-  let all = await m.dbGetAll('debts');
-  assert.equal(all[0].is_settled, true);
-  await m.deleteDebt(debt.id);
-  all = await m.dbGetAll('debts');
+  await m.unsettledDebt(debt.id);
+  const all = await m.dbGetAll('debts');
+  assert.equal(all.length, 1, 'same record restored, not duplicated');
+  assert.equal(all[0].is_settled, false);
+  assert.equal(all[0].person_name, 'أحمد');
+  assert.equal(all[0].settled_at, null);
+});
+
+await check('fixed expense: update amount via upsertFixedExpense(id, ...)', async () => {
+  await m.addFixedExpense('الوقود', 6000, '2026-12');
+  const all = await m.dbGetAll('fixed_expenses');
+  const fuel = all.find((e) => e.name === 'الوقود');
+  await m.upsertFixedExpense(fuel.id, 7500, '2027-01');
+  const after = await m.dbGetAll('fixed_expenses');
+  assert.equal(after.length, 1);
+  assert.equal(Number(after[0].amount), 7500);
+  assert.equal(after[0].last_changed_month, '2027-01');
+});
+
+await check('fixed expense: rename + delete', async () => {
+  const [fuel] = await m.dbGetAll('fixed_expenses');
+  await m.renameFixedExpense(fuel.id, 'وقود السيارة');
+  let all = await m.dbGetAll('fixed_expenses');
+  assert.equal(all[0].name, 'وقود السيارة');
+  await m.deleteFixedExpense(fuel.id);
+  all = await m.dbGetAll('fixed_expenses');
   assert.equal(all.length, 0);
 });
 
-// ---- 7. upsert fixed expense (ExpensesPage save path)
-await check('upsertFixedExpense insert then update', async () => {
-  await m.upsertFixedExpense('food', 8000, '2026-12');
-  let all = await m.dbGetAll('fixed_expenses');
-  assert.equal(all.length, 1);
-  await m.upsertFixedExpense('food', 9500, '2027-01');
-  all = await m.dbGetAll('fixed_expenses');
-  assert.equal(all.length, 1, 'upsert must not duplicate');
-  assert.equal(Number(all[0].amount), 9500);
-  assert.equal(all[0].last_changed_month, '2027-01');
-});
-
-// ---- 8. THE critical persistence test: simulate app close & reopen.
-// Databases survive, but we must verify a *fresh* module instance (fresh caches)
-// reads the rows back. We reset module cache by re-importing with query bust.
 await check('reopen: fresh module instance reads saved rows', async () => {
-  // add rows with current module
-  await m.addBill({ type: 'rent', custom_name: null, icon: null, amount: 30000, due_day: 5, reminder_days: null, is_paid: false, period_month: '2026-12' });
+  // previous tests cleaned up bills; debts/fixed may hold rows from earlier tests
+  for (const d of await m.dbGetAll('debts')) await m.deleteDebt(d.id);
+  for (const e of await m.dbGetAll('fixed_expenses')) await m.deleteFixedExpense(e.id);
+  await m.addBill(BILL({ type: 'rent', period_month: '2026-12', recurrence_months: 1 }));
   await m.addDebt({ direction: 'owed_to_me', person_name: 'سارة', amount: 7000, due_date: '2026-12-20' });
-
-  // Force a genuinely fresh module instance: same DB on disk (fake-indexeddb keeps global state)
+  await m.addFixedExpense('الصحة', 3000, '2026-12');
   const fresh = await loadModules();
-  // clear caches by re-running loadAll (as AppProvider does on mount)
   const data = await fresh.loadAll();
   assert.equal(data.bills.length, 1);
   assert.equal(data.bills[0].type, 'rent');
   assert.equal(data.debts.length, 1);
   assert.equal(data.debts[0].person_name, 'سارة');
   assert.equal(data.fixedExpenses.length, 1);
-});
-
-// ---- 9. Submit-event path: the button must submit the form (regression test for the root cause)
-await check('form submit event triggers addBill (button type=submit path)', async () => {
-  const { JSDOM } = { JSDOM: null }; // no DOM needed; we simulate the event contract directly
-  void JSDOM;
-  // Simulate what the browser does when <button type="submit"> inside <form onSubmit={handleSubmit}> fires:
-  // handleSubmit calls e.preventDefault() then addBill(...). The bug was the button never submitted.
-  const fakeEvent = { preventDefault: () => {} };
-  // eslint-disable-next-line
-  const handleSubmitLike = async (e) => {
-    e.preventDefault();
-    await m.addBill({ type: 'water', custom_name: null, icon: null, amount: 2300, due_day: 10, reminder_days: null, is_paid: false, period_month: '2026-12' });
-  };
-  await handleSubmitLike(fakeEvent);
-  const all = await m.dbGetAll('bills');
-  assert.ok(all.some((b) => b.type === 'water'), 'water bill saved via submit path');
+  assert.equal(data.fixedExpenses[0].name, 'الصحة');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

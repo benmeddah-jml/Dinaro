@@ -57,7 +57,6 @@ const ar = {
   neverChanged: 'لم يتغير بعد',
   monthlyTotal: 'المجموع الشهري',
   saveDisabled: 'لا يوجد تغيير لحفظه',
-  rentNote: 'الإيجار يُحسب ضمن الفواتير الدورية، لا هنا.',
   // Bills
   billsTitle: 'الفواتير الدورية',
   addBill: 'إضافة فاتورة',
@@ -169,7 +168,6 @@ const fr: Translation = {
   neverChanged: 'Pas encore modifié',
   monthlyTotal: 'Total mensuel',
   saveDisabled: 'Aucun changement à enregistrer',
-  rentNote: 'Le loyer est compté dans les factures récurrentes, pas ici.',
   billsTitle: 'Factures récurrentes',
   addBill: 'Ajouter une facture',
   editBill: 'Modifier la facture',
