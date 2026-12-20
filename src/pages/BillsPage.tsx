@@ -1,5 +1,5 @@
 import { useMemo, useState, FormEvent } from 'react';
-import { Plus, Check, Trash2, Loader2 } from 'lucide-react';
+import { Plus, Check, Trash2, Loader2, RotateCcw } from 'lucide-react';
 import { useApp } from '@/lib/AppContext';
 import { formatDA, parseAmount, monthKey, billDueDate } from '@/lib/format';
 import { billTypeNames, otherIconNames } from '@/lib/i18n';
@@ -173,6 +173,7 @@ export default function BillsPage() {
           reminder_days: bill.reminder_days,
           is_paid: false,
           period_month: nextPeriod,
+          recurrence_months: bill.recurrence_months || 1,
         });
       }
       await refreshAll();
@@ -184,6 +185,27 @@ export default function BillsPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleUnpay(bill: Bill) {
+    setBusy(true);
+    setRowError(null);
+    try {
+      await unpayBill(bill.id);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to unpay bill', err);
+      setRowError(language === 'ar' ? 'تعذر التحديث، حاول مجددا.' : 'Échec de la mise à jour, réessayez.');
+      showToast(language === 'ar' ? 'تعذر التحديث' : 'Échec de la mise à jour', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function recurrenceLabel(months: number): string {
+    if (!months || months === 1) return t.everyMonth;
+    return t.everyNMonths.replace('{n}', String(months));
   }
 
   async function deleteBill(bill: Bill) {
@@ -248,11 +270,24 @@ export default function BillsPage() {
                 </button>
                 <div className="flex flex-col items-end gap-2">
                   <span className="text-sm font-bold text-neutral-900" dir="ltr">{formatDA(b.amount)}</span>
+                  <span className="text-[11px] text-neutral-400">{recurrenceLabel(b.recurrence_months || 1)}</span>
                   {b.is_paid ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                      <Check className="w-3 h-3" />
-                      {t.paid}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        <Check className="w-3 h-3" />
+                        {t.paid}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleUnpay(b)}
+                        disabled={busy}
+                        title={t.unmarkPaid}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-neutral-200 text-neutral-500 hover:bg-neutral-50 hover:text-neutral-700 transition disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {t.unmarkPaid}
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -391,6 +426,22 @@ export default function BillsPage() {
               />
               <span className="text-sm font-bold text-neutral-400">DA</span>
             </div>
+
+            <label className="block text-sm font-medium text-neutral-700 mt-3 mb-1.5" htmlFor="recurrence">
+              {t.recurrence}
+            </label>
+            <select
+              id="recurrence"
+              value={form.recurrence_months}
+              onChange={(e) => setForm((f) => ({ ...f, recurrence_months: Number(e.target.value) }))}
+              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+              {RECURRENCE_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {recurrenceLabel(m)}
+                </option>
+              ))}
+            </select>
 
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>

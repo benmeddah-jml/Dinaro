@@ -7,7 +7,6 @@ import type { FixedExpense } from '@/lib/types';
 import {
   upsertFixedExpense,
   addFixedExpense,
-  updateFixedExpense,
   renameFixedExpense,
   deleteFixedExpense,
 } from '@/lib/localStore';

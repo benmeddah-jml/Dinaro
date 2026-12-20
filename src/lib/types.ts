@@ -16,6 +16,8 @@ export type OtherBillIcon = 'star' | 'car' | 'heart' | 'school' | 'cart' | 'spor
 
 export type DebtDirection = 'owed_by_me' | 'owed_to_me';
 
+export type FixedExpenseCategory = 'food' | 'work' | 'clothes' | 'custom';
+
 /**
  * A monthly fixed expense. The three legacy categories ('food', 'work',
  * 'clothes') keep their original `category` values; user-created categories
@@ -24,7 +26,7 @@ export type DebtDirection = 'owed_by_me' | 'owed_to_me';
 export interface FixedExpense {
   id: string;
   user_id?: string;
-  category: 'food' | 'work' | 'clothes' | 'custom';
+  category: FixedExpenseCategory;
   name?: string;
   amount: number;
   last_changed_month: string | null;

@@ -1,4 +1,4 @@
-import type { BillType, DebtDirection, FixedExpenseCategory, OtherBillIcon } from './types';
+import type { BillType, DebtDirection, OtherBillIcon } from './types';
 
 const ar = {
   appName: 'ماليتي',
@@ -223,7 +223,7 @@ const fr: Translation = {
 
 export const translations: Record<'ar' | 'fr', Translation> = { ar, fr };
 
-export const fixedExpenseCategoryNames: Record<FixedExpenseCategory, Record<'ar' | 'fr', string>> = {
+export const fixedExpenseCategoryNames: Record<'food' | 'work' | 'clothes', Record<'ar' | 'fr', string>> = {
   food: { ar: 'الأكل', fr: 'Alimentation' },
   work: { ar: 'العمل', fr: 'Travail' },
   clothes: { ar: 'الملابس', fr: 'Vêtements' },

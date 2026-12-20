@@ -58,7 +58,7 @@ function rowKey(type: string, customName: string | null, month: string): string 
 }
 
 /** Insert a bill; rejects on duplicate type+name+month so saving twice cannot create copies. */
-export async function addBill(bill: Omit<Bill, 'id' | 'created_at' | 'updated_at'>): Promise<Bill> {
+export async function addBill(bill: Omit<Bill, 'id' | 'created_at' | 'updated_at' | 'recurrence_months'> & { recurrence_months?: number }): Promise<Bill> {
   const all = await dbGetAll<Bill>(STORE_BILLS);
   const key = rowKey(bill.type, bill.custom_name, bill.period_month);
   const existing = all.find((b) => rowKey(b.type, b.custom_name, b.period_month) === key);
