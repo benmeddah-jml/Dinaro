@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Home, ReceiptText, FileText, HandCoins, Settings } from 'lucide-react';
-import { AppProvider, useApp } from '@/lib/AppContext';
+import { AppProvider } from '@/lib/AppContext';
+import { useApp } from '@/lib/useApp';
 import HomePage from '@/pages/HomePage';
 import ExpensesPage from '@/pages/ExpensesPage';
 import BillsPage from '@/pages/BillsPage';

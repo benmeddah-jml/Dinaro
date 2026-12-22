@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Pencil, Check, X, Loader2 } from 'lucide-react';
-import { useApp } from '@/lib/AppContext';
+import { useApp } from '@/lib/useApp';
 import { formatDA, parseAmount, monthKey } from '@/lib/format';
 import { fixedExpenseCategoryNames } from '@/lib/i18n';
 import type { FixedExpense } from '@/lib/types';
@@ -10,7 +10,7 @@ import {
   renameFixedExpense,
   deleteFixedExpense,
 } from '@/lib/localStore';
-import { fixedExpenseIcons } from '@/components/icons';
+import { fixedExpenseIcons } from '@/components/iconMaps';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
 /** The three legacy categories always exist and keep their stored data. */
@@ -151,7 +151,14 @@ export default function ExpensesPage() {
       setRenamingId(null);
     } catch (err) {
       console.error('Failed to rename expense', err);
-      showToast(language === 'ar' ? 'تعذر التعديل' : 'Échec de la modification', 'error');
+      showToast(
+        err instanceof Error && err.message === 'duplicate'
+          ? t.duplicateName
+          : language === 'ar'
+            ? 'تعذر التعديل'
+            : 'Échec de la modification',
+        'error',
+      );
     } finally {
       setBusy(false);
     }

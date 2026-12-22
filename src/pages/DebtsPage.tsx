@@ -1,6 +1,6 @@
 import { useMemo, useState, FormEvent } from 'react';
 import { Plus, Trash2, Loader2, Check, Archive } from 'lucide-react';
-import { useApp } from '@/lib/AppContext';
+import { useApp } from '@/lib/useApp';
 import { formatDA, parseAmount } from '@/lib/format';
 import type { Debt, DebtDirection } from '@/lib/types';
 import { addDebt, deleteDebt, updateDebt } from '@/lib/localStore';

@@ -36,6 +36,13 @@ export function billDueDate(periodMonth: string, dueDay: number | null): Date | 
   return new Date(y, m - 1, Math.min(dueDay, lastDay));
 }
 
+/** Difference between calendar dates, independent of the current time and DST. */
+export function calendarDaysUntil(date: Date, today: Date = new Date()): number {
+  const dateDay = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((dateDay - todayDay) / 86400000);
+}
+
 /** Returns the next unpaid occurrence month for a recurring bill template. */
 export function nextUnpaidMonth(
   bills: { period_month: string; is_paid: boolean }[],

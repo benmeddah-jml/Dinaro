@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { Loader2, AlertCircle, RefreshCw, CheckCircle2, XCircle } from 'lucide-react';
-import { useApp } from '@/lib/AppContext';
+import { useApp } from '@/lib/useApp';
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (

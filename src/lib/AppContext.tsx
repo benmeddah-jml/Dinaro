@@ -1,34 +1,14 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
-import { translations, type Translation } from './i18n';
+import { translations } from './i18n';
 import type { Bill, Debt, FixedExpense, Language } from './types';
 import { loadAll } from './localStore';
-
-type Toast = { message: string; kind: 'success' | 'error' } | null;
-
-interface AppContextValue {
-  language: Language;
-  dir: 'rtl' | 'ltr';
-  t: Translation;
-  setLanguage: (l: Language) => void;
-  toast: Toast;
-  showToast: (message: string, kind?: 'success' | 'error') => void;
-  hideToast: () => void;
-  fixedExpenses: FixedExpense[];
-  bills: Bill[];
-  debts: Debt[];
-  refreshAll: () => Promise<void>;
-  dataLoading: boolean;
-}
-
-const AppContext = createContext<AppContextValue | null>(null);
+import { AppContext, type Toast } from './appContext';
 
 function detectLanguage(): Language {
   const stored = localStorage.getItem('app_language');
@@ -100,10 +80,4 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
-}
-
-export function useApp(): AppContextValue {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error('useApp must be used inside AppProvider');
-  return ctx;
 }

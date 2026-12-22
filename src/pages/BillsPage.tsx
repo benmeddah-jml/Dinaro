@@ -1,11 +1,12 @@
 import { useMemo, useState, FormEvent } from 'react';
 import { Plus, Check, Trash2, Loader2, RotateCcw } from 'lucide-react';
-import { useApp } from '@/lib/AppContext';
-import { formatDA, parseAmount, monthKey, billDueDate } from '@/lib/format';
+import { useApp } from '@/lib/useApp';
+import { formatDA, parseAmount, monthKey, billDueDate, calendarDaysUntil } from '@/lib/format';
 import { billTypeNames, otherIconNames } from '@/lib/i18n';
 import type { Bill, BillType, OtherBillIcon } from '@/lib/types';
 import { addBill, deleteBill as storeDeleteBill, updateBill, unpayBill, shiftPeriod } from '@/lib/localStore';
-import { billTypeIcons, otherIconMap, BillTypeIcon } from '@/components/icons';
+import { billTypeIcons, otherIconMap } from '@/components/iconMaps';
+import { BillTypeIcon } from '@/components/icons';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
 const BILL_TYPES: BillType[] = [
@@ -252,7 +253,7 @@ export default function BillsPage() {
         )}
         {currentBills.map((b) => {
           const due = billDueDate(b.period_month, b.due_day);
-          const isLate = !b.is_paid && due !== null && due.getTime() < today.getTime();
+          const isLate = !b.is_paid && due !== null && calendarDaysUntil(due, today) < 0;
           return (
             <Card key={b.id} className={`p-4 ${b.is_paid ? 'opacity-70' : ''} ${isLate ? 'border-red-200' : ''}`}>
               <div className="flex items-center gap-3">

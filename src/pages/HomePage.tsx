@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useApp } from '@/lib/AppContext';
-import { formatDA, billDueDate, monthKey, shiftMonth } from '@/lib/format';
+import { useApp } from '@/lib/useApp';
+import { formatDA, billDueDate, calendarDaysUntil, monthKey, shiftMonth } from '@/lib/format';
 import type { Bill, BillStatus } from '@/lib/types';
 import { billTypeNames } from '@/lib/i18n';
 import { BillTypeIcon, TotalIcon, TotalDebtIcon, TrendIcon } from '@/components/icons';
@@ -10,7 +10,7 @@ function billStatus(bill: Bill, today: Date): BillStatus | null {
   if (bill.is_paid) return null;
   const due = billDueDate(bill.period_month, bill.due_day);
   if (!due) return 'upcoming';
-  const days = Math.ceil((due.getTime() - today.getTime()) / 86400000);
+  const days = calendarDaysUntil(due, today);
   if (days < 0) return 'late';
   if (days <= 5) return 'soon';
   return 'upcoming';

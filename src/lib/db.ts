@@ -57,6 +57,43 @@ export async function dbPut<T extends { id: string }>(storeName: string, value: 
   await txDone(tx);
 }
 
+/** Check uniqueness and write in the same transaction to serialize concurrent writers. */
+export async function dbPutUnique<T extends { id: string }>(
+  storeName: string,
+  value: T,
+  conflicts: (existing: T, candidate: T) => boolean,
+): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(storeName, 'readwrite');
+  const store = tx.objectStore(storeName);
+  let failure: Error | null = null;
+
+  const completed = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error('IndexedDB write aborted'));
+    tx.onerror = () => {
+      failure ??= tx.error ?? new Error('IndexedDB write failed');
+    };
+  });
+
+  const request = store.getAll() as IDBRequest<T[]>;
+  request.onsuccess = () => {
+    try {
+      if (request.result.some((existing) => existing.id !== value.id && conflicts(existing, value))) {
+        failure = new Error('duplicate');
+        tx.abort();
+        return;
+      }
+      store.put(value);
+    } catch (error) {
+      failure = error instanceof Error ? error : new Error('IndexedDB unique write failed');
+      tx.abort();
+    }
+  };
+
+  await completed;
+}
+
 /** Resolves only after the transaction has fully committed to disk. */
 function txDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -79,6 +116,33 @@ export async function dbDelete(storeName: string, id: string): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(storeName, 'readwrite');
   await requestAsPromise(tx.objectStore(storeName).delete(id));
+  await txDone(tx);
+}
+
+/** Atomically replace the three application datasets in one IndexedDB transaction. */
+export async function dbReplaceAll(
+  fixedExpenses: Array<{ id: string }>,
+  bills: Array<{ id: string }>,
+  debts: Array<{ id: string }>,
+): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction([STORE_FIXED, STORE_BILLS, STORE_DEBTS], 'readwrite');
+
+  const stores = [
+    [tx.objectStore(STORE_FIXED), fixedExpenses],
+    [tx.objectStore(STORE_BILLS), bills],
+    [tx.objectStore(STORE_DEBTS), debts],
+  ] as const;
+
+  for (const [store] of stores) {
+    store.clear();
+  }
+  for (const [store, rows] of stores) {
+    for (const row of rows) {
+      store.put(row);
+    }
+  }
+
   await txDone(tx);
 }
 

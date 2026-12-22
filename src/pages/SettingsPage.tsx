@@ -1,10 +1,70 @@
-import { Languages, Coins, Archive } from 'lucide-react';
-import { useApp } from '@/lib/AppContext';
+import { Languages, Coins, Archive, Download, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useApp } from '@/lib/useApp';
 import { PageHeader, Card } from '@/components/ui';
 import type { Language } from '@/lib/types';
+import { createBackup, parseBackup, restoreBackup } from '@/lib/localStore';
 
 export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
-  const { t, language, setLanguage } = useApp();
+  const { t, language, setLanguage, showToast, refreshAll } = useApp();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  function downloadBackupFile(backup: unknown, filename: string) {
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleExport() {
+    setBackupBusy(true);
+    try {
+      const backup = await createBackup();
+      const date = backup.exportedAt.slice(0, 10);
+      downloadBackupFile(backup, `dinaro-backup-${date}.json`);
+      showToast(t.backupExported);
+    } catch (error) {
+      console.error('Failed to export backup', error);
+      showToast(t.backupRestoreFailed, 'error');
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleRestoreFile(file: File) {
+    setBackupBusy(true);
+    try {
+      const text = await file.text();
+      const backup = parseBackup(text);
+
+      if (!window.confirm(t.backupRestoreConfirm)) return;
+
+      const safetyBackup = await createBackup();
+      downloadBackupFile(
+        safetyBackup,
+        `dinaro-safety-backup-${safetyBackup.exportedAt.slice(0, 10)}.json`,
+      );
+
+      if (!window.confirm(t.backupSafetyConfirm)) return;
+
+      await restoreBackup(backup);
+      await refreshAll();
+      showToast(t.backupRestored);
+    } catch (error) {
+      console.error('Failed to restore backup', error);
+      const invalid = error instanceof Error && (error.message === 'invalid_json' || error.message === 'invalid_backup');
+      showToast(invalid ? t.backupInvalid : t.backupRestoreFailed, 'error');
+    } finally {
+      setBackupBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
 
   return (
     <div>
@@ -50,6 +110,45 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
             </div>
             <span className="text-sm font-bold text-neutral-900">{t.currencyValue}</span>
           </div>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Download className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-semibold text-neutral-900">{t.backupTitle}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleExport}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              {t.backupExport}
+            </button>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4" />
+              {t.backupRestore}
+            </button>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void handleRestoreFile(file);
+            }}
+          />
         </Card>
 
         <button type="button" onClick={goArchive} className="w-full text-start">
