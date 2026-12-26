@@ -1,13 +1,32 @@
-import { Languages, Coins, Archive, Download, Upload } from 'lucide-react';
+import { Languages, Coins, Archive, Download, Upload, CalendarDays } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useApp } from '@/lib/useApp';
 import { PageHeader, Card } from '@/components/ui';
 import type { Language } from '@/lib/types';
 import { createBackup, parseBackup, restoreBackup } from '@/lib/localStore';
+import { updateFixedExpense } from '@/lib/localStore';
+import { salaryDay, remapPaid } from '@/lib/expenses';
 import { isNative, shareTextFile } from '@/lib/native';
 
 export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
-  const { t, language, setLanguage, showToast, refreshAll } = useApp();
+  const { t, language, setLanguage, showToast, refreshAll, fixedExpenses } = useApp();
+  const [day, setDay] = useState(salaryDay);
+
+  async function changeDay(next: number) {
+    try {
+      for (const e of fixedExpenses) {
+        const changes = remapPaid(e, day, next);
+        if (changes) await updateFixedExpense(e.id, changes);
+      }
+      localStorage.setItem('salary_day', String(next));
+      setDay(next);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (error) {
+      console.error('Failed to change salary date', error);
+      showToast(language === 'ar' ? 'تعذر الحفظ' : 'Échec de l\u2019enregistrement', 'error');
+    }
+  }
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [backupBusy, setBackupBusy] = useState(false);
 
@@ -76,6 +95,25 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
       <PageHeader title={t.settingsTitle} />
 
       <div className="space-y-3">
+        <Card className="p-4 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <CalendarDays className="w-5 h-5" />
+          </div>
+          <label htmlFor="salaryDay" className="flex-1 text-sm font-semibold text-neutral-900">
+            {language === 'ar' ? 'موعد الراتب' : 'Date du salaire'}
+          </label>
+          <select
+            id="salaryDay"
+            value={day}
+            onChange={(e) => void changeDay(Number(e.target.value))}
+            className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-bold"
+          >
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </Card>
+
         <Card className="p-4">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">

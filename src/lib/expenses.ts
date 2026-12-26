@@ -1,11 +1,41 @@
 import type { FixedExpense } from './types';
 import { monthKey, shiftMonth } from './format';
 
-const SALARY_DAY = 9;
+export function salaryDay(): number {
+  const n = typeof localStorage === 'undefined' ? NaN : Number(localStorage.getItem('salary_day'));
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : 9;
+}
 
-/** The cycle runs from the 9th to the 8th and is named after the month it starts in. */
-export function cycleKey(d: Date = new Date()): string {
-  return d.getDate() >= SALARY_DAY ? monthKey(d) : shiftMonth(monthKey(d), -1);
+/** First day of the cycle named 'YYYY-MM'; short months use their last day. */
+export function cycleStart(key: string, day: number = salaryDay()): Date {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, Math.min(day, new Date(y, m, 0).getDate()));
+}
+
+export function cycleKey(d: Date = new Date(), day: number = salaryDay()): string {
+  const key = monthKey(d);
+  return d >= cycleStart(key, day) ? key : shiftMonth(key, -1);
+}
+
+export function cycleEnd(): Date {
+  const end = cycleStart(shiftMonth(cycleKey(), 1));
+  end.setDate(end.getDate() - 1);
+  return end;
+}
+
+/** Keeps what was paid in the current cycle as paid when the salary date moves. */
+export function remapPaid(e: FixedExpense, oldDay: number, newDay: number): Partial<FixedExpense> | null {
+  if (!e.paid_cycle) return null;
+  const from = cycleKey(new Date(), oldDay);
+  const to = cycleKey(new Date(), newDay);
+  if (from === to) return null;
+  if (e.paid_cycle !== from) return e.paid_cycle >= to ? { paid_cycle: shiftMonth(to, -1) } : null;
+  const history = e.paid_history ?? [];
+  const taken = history.some((h) => h.cycle === to);
+  return {
+    paid_cycle: to,
+    paid_history: taken ? history : history.map((h) => (h.cycle === from ? { ...h, cycle: to } : h)),
+  };
 }
 
 /** A fixed expense becomes unpaid by itself once the cycle changes. */

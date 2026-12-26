@@ -193,6 +193,7 @@ export async function updateFixedExpense(id: string, changes: Partial<FixedExpen
     STORE_FIXED,
     updated,
     (existing, candidate) =>
+      !isArchived(existing) && !isArchived(candidate) &&
       normalizeName(existing.name ?? existing.category) === normalizeName(candidate.name ?? candidate.category),
   );
   fixedCache = fixedCache.map((e) => (e.id === id ? updated : e));
