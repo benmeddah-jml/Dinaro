@@ -11,7 +11,7 @@ import {
   deleteFixedExpense,
   updateFixedExpense,
 } from '@/lib/localStore';
-import { isArchived, isPaid, togglePaid, cycleKey } from '@/lib/expenses';
+import { isArchived, isPaid, togglePaid, cycleKey, spent } from '@/lib/expenses';
 import { fixedExpenseIcons } from '@/components/iconMaps';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
@@ -31,6 +31,10 @@ export default function ExpensesPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [newAmount, setNewAmount] = useState('');
+  const [newMode, setNewMode] = useState<'pay' | 'consume'>('pay');
+  const [spendId, setSpendId] = useState<string | null>(null);
+  const [spendAmount, setSpendAmount] = useState('');
+  const [spendNote, setSpendNote] = useState('');
   const [newKind, setNewKind] = useState<'fixed' | 'occasional'>('fixed');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -123,13 +127,14 @@ export default function ExpensesPage() {
     setBusy(true);
     setError(null);
     try {
-      await addFixedExpense(newName, parsed, monthKey(), newKind);
+      await addFixedExpense(newName, parsed, monthKey(), newKind, newMode);
       await refreshAll();
       showToast(t.saved);
       setShowAdd(false);
       setNewName('');
       setNewAmount('');
       setNewKind('fixed');
+      setNewMode('pay');
     } catch (err) {
       console.error('Failed to add expense category', err);
       const dup = err instanceof Error && (err.message === 'duplicate' || err.message === 'invalid_name');
@@ -186,8 +191,27 @@ export default function ExpensesPage() {
     }
   }
 
+  const modeName = (m: 'pay' | 'consume') =>
+    m === 'pay' ? (language === 'ar' ? 'يُدفع' : 'À payer') : language === 'ar' ? 'يُصرف منه' : 'À consommer';
+
+  async function addSpend(e: FixedExpense) {
+    const amount = parseAmount(spendAmount);
+    if (!amount) return;
+    const spend = { id: String(Date.now()), amount, note: spendNote.trim(), date: new Date().toISOString(), cycle: cycleKey() };
+    await change(e, { spends: [...(e.spends ?? []), spend] });
+    setSpendId(null);
+    setSpendAmount('');
+    setSpendNote('');
+  }
+
+  const pastSpends = (e: FixedExpense) => {
+    const totals: Record<string, number> = {};
+    for (const s of e.spends ?? []) if (s.cycle < cycleKey()) totals[s.cycle] = (totals[s.cycle] ?? 0) + s.amount;
+    return Object.entries(totals).map(([cycle, amount]) => ({ cycle, amount }));
+  };
+
   const record = fixedExpenses
-    .flatMap((e) => (e.paid_history ?? []).filter((h) => h.cycle < cycleKey()).map((h) => ({ ...h, id: e.id, name: displayName(e) })))
+    .flatMap((e) => [...(e.paid_history ?? []), ...pastSpends(e)].filter((h) => h.cycle < cycleKey()).map((h) => ({ ...h, id: e.id, name: displayName(e) })))
     .sort((a, b) => b.cycle.localeCompare(a.cycle));
 
   async function handleDelete(e: FixedExpense) {
@@ -262,6 +286,18 @@ export default function ExpensesPage() {
                 className={`rounded-lg py-2 text-sm font-semibold ${newKind === k ? 'bg-white text-blue-700 shadow-sm' : 'text-neutral-500'}`}
               >
                 {kindName(k)}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 bg-neutral-100 rounded-xl p-1 mt-3">
+            {(['pay', 'consume'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setNewMode(m)}
+                className={`rounded-lg py-2 text-sm font-semibold ${newMode === m ? 'bg-white text-blue-700 shadow-sm' : 'text-neutral-500'}`}
+              >
+                {modeName(m)}
               </button>
             ))}
           </div>
@@ -370,13 +406,87 @@ export default function ExpensesPage() {
                 <button
                   type="button"
                   disabled={busy}
+                  onClick={() => change(e, { mode: e.mode === 'consume' ? 'pay' : 'consume' })}
+                  className="text-xs rounded-full px-3 py-1 bg-blue-50 text-blue-700"
+                >
+                  {modeName(e.mode ?? 'pay')} ⇄
+                </button>
+                {e.mode === 'consume' ? (
+                  <button
+                    type="button"
+                    onClick={() => { setSpendId(spendId === e.id ? null : e.id); setSpendAmount(''); setSpendNote(''); }}
+                    className="text-xs font-semibold rounded-lg px-3 py-1.5 bg-emerald-50 text-emerald-700"
+                  >
+                    + {language === 'ar' ? 'صرف' : 'Dépense'}
+                  </button>
+                ) : (
+                <button
+                  type="button"
+                  disabled={busy}
                   onClick={() => change(e, togglePaid(e))}
                   className={`inline-flex items-center gap-1 text-xs font-semibold rounded-lg px-3 py-1.5 ${isPaid(e) ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'}`}
                 >
                   <Check className="w-3.5 h-3.5" />
                   {language === 'ar' ? 'مدفوع' : 'Payé'}
                 </button>
+                )}
               </div>
+              {e.mode === 'consume' && (
+                <div className="mt-3 text-xs">
+                  <div className="h-2 rounded-full bg-neutral-100">
+                    <div
+                      className={`h-2 rounded-full ${spent(e) > Number(e.amount) ? 'bg-red-500' : 'bg-emerald-500'}`}
+                      style={{ width: `${Math.min(100, Number(e.amount) ? (spent(e) / Number(e.amount)) * 100 : 0)}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex justify-between">
+                    <span>{language === 'ar' ? 'المصروف' : 'Dépensé'} <span dir="ltr">{formatDA(spent(e))}</span></span>
+                    <span className={spent(e) > Number(e.amount) ? 'text-red-600 font-bold' : 'font-bold'}>
+                      {spent(e) > Number(e.amount) ? (language === 'ar' ? 'تجاوز' : 'Dépassement') : language === 'ar' ? 'المتبقي' : 'Reste'}{' '}
+                      <span dir="ltr">{formatDA(Math.abs(Number(e.amount) - spent(e)))}</span>
+                    </span>
+                  </div>
+                  {spendId === e.id && (
+                    <div className="mt-2 flex gap-1.5">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        autoFocus
+                        aria-label={t.amount}
+                        placeholder={t.amount}
+                        value={spendAmount}
+                        onChange={(ev) => setSpendAmount(ev.target.value.replace(/[^\d\s]/g, ''))}
+                        className="w-24 rounded-lg border border-neutral-200 px-2 py-2 text-sm"
+                      />
+                      <input
+                        type="text"
+                        placeholder={language === 'ar' ? 'ملاحظة (اختياري)' : 'Note (facultatif)'}
+                        value={spendNote}
+                        onChange={(ev) => setSpendNote(ev.target.value)}
+                        className="flex-1 min-w-0 rounded-lg border border-neutral-200 px-2 py-2 text-sm"
+                      />
+                      <button type="button" disabled={busy} onClick={() => addSpend(e)} className="rounded-lg bg-blue-600 px-3 text-white">
+                        <Check className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  {(e.spends ?? []).filter((s) => e.kind === 'occasional' || s.cycle === cycleKey()).map((s) => (
+                    <div key={s.id} className="flex items-center gap-2 pt-2 text-neutral-500">
+                      <span className="flex-1 min-w-0 truncate">{s.note || new Date(s.date).toLocaleDateString('fr-FR')}</span>
+                      <span dir="ltr">{formatDA(s.amount)}</span>
+                      <button
+                        type="button"
+                        aria-label={t.delete}
+                        onClick={() => window.confirm(t.confirmDelete) && change(e, { spends: (e.spends ?? []).filter((x) => x.id !== s.id) })}
+                        className="p-1 text-red-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           );
         })}
@@ -386,7 +496,7 @@ export default function ExpensesPage() {
         <details className="mt-4 text-sm">
           <summary className="font-semibold text-neutral-700 py-2">{language === 'ar' ? 'سجل الدورات السابقة' : 'Cycles précédents'}</summary>
           {record.map((r) => (
-            <div key={r.id + r.cycle} className="flex justify-between gap-2 py-1.5 text-neutral-500">
+            <div key={r.id + r.cycle + r.amount} className="flex justify-between gap-2 py-1.5 text-neutral-500">
               <span className="truncate">{r.name} ({monthLabel(r.cycle)})</span>
               <span dir="ltr">{formatDA(r.amount)}</span>
             </div>

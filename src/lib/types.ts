@@ -35,6 +35,9 @@ export interface FixedExpense {
   /** Salary cycle ('YYYY-MM' of its 9th) in which it was last paid. */
   paid_cycle?: string | null;
   paid_history?: { cycle: string; amount: number }[];
+  /** Missing means 'pay': paid in one go. 'consume': spent bit by bit. */
+  mode?: 'pay' | 'consume';
+  spends?: { id: string; amount: number; note: string; date: string; cycle: string }[];
   created_at: string;
   updated_at: string;
 }

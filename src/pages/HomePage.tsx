@@ -1,4 +1,4 @@
-import { isArchived, isPaid, togglePaid, cycleKey, cycleStart, cycleEnd } from '@/lib/expenses';
+import { isArchived, togglePaid, toPay, paidSoFar, cycleKey, cycleStart, cycleEnd } from '@/lib/expenses';
 import { updateFixedExpense } from '@/lib/localStore';
 import { fixedExpenseCategoryNames } from '@/lib/i18n';
 import { useMemo } from 'react';
@@ -29,7 +29,7 @@ export default function HomePage() {
   const sum = (list: { amount: number }[]) => list.reduce((s, x) => s + Number(x.amount), 0);
 
   const expenses = fixedExpenses.filter((e) => !isArchived(e));
-  const unpaidExpenses = expenses.filter((e) => !isPaid(e) && Number(e.amount) > 0);
+  const unpaidExpenses = expenses.filter((e) => toPay(e) > 0);
 
   // Due by the end of this cycle, including anything overdue.
   const unpaidBills = bills
@@ -46,13 +46,13 @@ export default function HomePage() {
   );
 
   const rows = [
-    { label: t.totalFixed, value: sum(unpaidExpenses), Icon: TrendIcon },
+    { label: t.totalFixed, value: unpaidExpenses.reduce((s, e) => s + toPay(e), 0), Icon: TrendIcon },
     { label: t.totalBills, value: sum(unpaidBills.map((x) => x.bill)), Icon: TotalIcon },
     { label: t.totalDebts, value: sum(myDebts), Icon: TotalDebtIcon },
   ];
   const remaining = rows.reduce((s, r) => s + r.value, 0);
   const paid =
-    sum(expenses.filter(isPaid)) +
+    expenses.reduce((s, e) => s + paidSoFar(e), 0) +
     sum(bills.filter((b) => b.is_paid && b.updated_at >= start)) +
     sum(debts.filter((d) => d.direction === 'owed_by_me' && d.is_settled && (d.settled_at ?? '') >= start));
   const percent = paid + remaining > 0 ? Math.round((paid / (paid + remaining)) * 100) : 0;
@@ -128,10 +128,10 @@ export default function HomePage() {
                 <p className="flex-1 min-w-0 truncate text-sm font-semibold text-neutral-900">
                   {e.category === 'custom' ? e.name : fixedExpenseCategoryNames[e.category][language]}
                 </p>
-                <span className="text-sm font-bold text-neutral-900" dir="ltr">{formatDA(e.amount)}</span>
-                <button type="button" onClick={() => pay(e)} className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                <span className="text-sm font-bold text-neutral-900" dir="ltr">{formatDA(toPay(e))}</span>
+                {e.mode !== 'consume' && <button type="button" onClick={() => pay(e)} className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
                   {language === 'ar' ? 'مدفوع' : 'Payé'}
-                </button>
+                </button>}
               </Card>
             ))}
           </div>

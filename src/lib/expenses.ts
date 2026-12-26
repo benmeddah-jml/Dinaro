@@ -25,10 +25,13 @@ export function cycleEnd(): Date {
 
 /** Keeps what was paid in the current cycle as paid when the salary date moves. */
 export function remapPaid(e: FixedExpense, oldDay: number, newDay: number): Partial<FixedExpense> | null {
-  if (!e.paid_cycle) return null;
   const from = cycleKey(new Date(), oldDay);
   const to = cycleKey(new Date(), newDay);
   if (from === to) return null;
+  if (e.spends?.some((s) => s.cycle === from)) {
+    return { spends: e.spends.map((s) => (s.cycle === from ? { ...s, cycle: to } : s)) };
+  }
+  if (!e.paid_cycle) return null;
   if (e.paid_cycle !== from) return e.paid_cycle >= to ? { paid_cycle: shiftMonth(to, -1) } : null;
   const history = e.paid_history ?? [];
   const taken = history.some((h) => h.cycle === to);
@@ -40,12 +43,12 @@ export function remapPaid(e: FixedExpense, oldDay: number, newDay: number): Part
 
 /** A fixed expense becomes unpaid by itself once the cycle changes. */
 export function isPaid(e: FixedExpense): boolean {
-  return e.paid_cycle === cycleKey();
+  return e.mode !== 'consume' && e.paid_cycle === cycleKey();
 }
 
 /** An occasional expense paid in an earlier cycle lives only in the record. */
 export function isArchived(e: FixedExpense): boolean {
-  return e.kind === 'occasional' && !!e.paid_cycle && e.paid_cycle < cycleKey();
+  return e.mode !== 'consume' && e.kind === 'occasional' && !!e.paid_cycle && e.paid_cycle < cycleKey();
 }
 
 export function togglePaid(e: FixedExpense): Partial<FixedExpense> {
@@ -54,4 +57,21 @@ export function togglePaid(e: FixedExpense): Partial<FixedExpense> {
   return isPaid(e)
     ? { paid_cycle: null, paid_history: history }
     : { paid_cycle: cycle, paid_history: [...history, { cycle, amount: Number(e.amount) }] };
+}
+
+/** Fixed budgets restart every cycle; occasional ones keep counting. */
+export function spent(e: FixedExpense): number {
+  return (e.spends ?? [])
+    .filter((s) => e.kind === 'occasional' || s.cycle === cycleKey())
+    .reduce((sum, s) => sum + s.amount, 0);
+}
+
+export function toPay(e: FixedExpense): number {
+  if (e.mode === 'consume') return Math.max(0, Number(e.amount) - spent(e));
+  return isPaid(e) ? 0 : Number(e.amount);
+}
+
+export function paidSoFar(e: FixedExpense): number {
+  if (e.mode === 'consume') return spent(e);
+  return isPaid(e) ? Number(e.amount) : 0;
 }
