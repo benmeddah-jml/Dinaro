@@ -27,6 +27,7 @@ jobs:
               cp public/icon-192.png $res/mipmap-${d%:*}/$n.png
             done
           done
+      - run: mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
       - run: cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:

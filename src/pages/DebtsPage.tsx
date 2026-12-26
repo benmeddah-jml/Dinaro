@@ -1,9 +1,9 @@
 import { useMemo, useState, FormEvent } from 'react';
-import { Plus, Trash2, Loader2, Check, Archive } from 'lucide-react';
+import { Plus, Trash2, Loader2, Check, Archive, RotateCcw, Pencil } from 'lucide-react';
 import { useApp } from '@/lib/useApp';
 import { formatDA, parseAmount } from '@/lib/format';
 import type { Debt, DebtDirection } from '@/lib/types';
-import { addDebt, deleteDebt, updateDebt } from '@/lib/localStore';
+import { addDebt, deleteDebt, updateDebt, unsettledDebt } from '@/lib/localStore';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
 type Tab = DebtDirection | 'archive';
@@ -24,6 +24,7 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<DebtForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -44,9 +45,32 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
   const formValid = form.person_name.trim().length > 0 && amountParsed !== null && amountParsed > 0;
 
   function openAdd(direction: DebtDirection) {
+    setEditingId(null);
     setForm({ ...emptyForm, direction });
     setFormError(null);
     setShowForm(true);
+  }
+
+  function openEdit(d: Debt) {
+    setEditingId(d.id);
+    setForm({ direction: d.direction, person_name: d.person_name, amount: String(d.amount), due_date: d.due_date ?? '' });
+    setFormError(null);
+    setShowForm(true);
+  }
+
+  async function reactivate(d: Debt) {
+    setBusy(true);
+    setListError(null);
+    try {
+      await unsettledDebt(d.id);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to reactivate debt', err);
+      setListError(language === 'ar' ? 'تعذر التحديث، حاول مجددا.' : 'Échec de la mise à jour, réessayez.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -55,12 +79,14 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
     setBusy(true);
     setFormError(null);
     try {
-      await addDebt({
+      const values = {
         direction: form.direction,
         person_name: form.person_name.trim(),
         amount: amountParsed,
         due_date: form.due_date || null,
-      });
+      };
+      if (editingId) await updateDebt(editingId, values);
+      else await addDebt(values);
       await refreshAll();
       showToast(t.saved);
       setShowForm(false);
@@ -174,7 +200,10 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
         )}
         {shown.map((d) => (
           <Card key={d.id} className={`p-4 ${d.is_settled ? 'opacity-60' : ''}`}>
-            <div className="flex items-center gap-3">
+            <div
+              className={`flex items-center gap-3 ${d.is_settled ? '' : 'cursor-pointer'}`}
+              onClick={d.is_settled ? undefined : () => openEdit(d)}
+            >
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${
                   d.is_settled
@@ -203,6 +232,16 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
             </div>
             <div className="flex justify-end mt-2 gap-1">
               {d.is_settled ? (
+                <>
+                <button
+                  type="button"
+                  onClick={() => reactivate(d)}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {language === 'ar' ? 'إعادة تنشيط' : 'Réactiver'}
+                </button>
                 <button
                   type="button"
                   onClick={() => remove(d)}
@@ -211,8 +250,17 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
                   <Trash2 className="w-3.5 h-3.5" />
                   {t.delete}
                 </button>
+                </>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(d)}
+                    className="inline-flex items-center gap-1 text-xs text-blue-700 hover:bg-blue-50 rounded-lg px-2 py-1 transition"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    {t.editDebt}
+                  </button>
                   <button
                     type="button"
                     onClick={() => remove(d)}
@@ -244,7 +292,7 @@ export default function DebtsPage({ initialTab, initialArchive }: { initialTab?:
             onSubmit={handleSubmit}
             className="relative w-full max-w-[480px] bg-white rounded-t-[20px] p-5 pb-8 shadow-2xl"
           >
-            <h2 className="text-base font-bold text-neutral-900 mb-4">{t.addDebt}</h2>
+            <h2 className="text-base font-bold text-neutral-900 mb-4">{editingId ? t.editDebt : t.addDebt}</h2>
 
             {formError && (
               <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">{formError}</div>
