@@ -8,7 +8,7 @@ import {
 import { translations } from './i18n';
 import type { Bill, Debt, FixedExpense, Language } from './types';
 import { loadAll } from './localStore';
-import { syncBillReminders } from './native';
+import { syncBillReminders, syncBillCalendar } from './native';
 import { AppContext, type Toast } from './appContext';
 
 function detectLanguage(): Language {
@@ -65,7 +65,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [refreshAll]);
 
   useEffect(() => {
-    if (!dataLoading) syncBillReminders(bills, language);
+    if (!dataLoading) {
+      syncBillReminders(bills, language);
+      syncBillCalendar(bills, language);
+    }
   }, [bills, language, dataLoading]);
 
   const value = useMemo(

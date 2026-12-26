@@ -53,6 +53,8 @@ export interface Bill {
   reminder_days: number | null;
   /** Months between occurrences: 1, 2, 3, 4, 6 or 12. Defaults to 1. */
   recurrence_months: number;
+  /** Add the due date to the phone calendar. */
+  calendar?: boolean;
   is_paid: boolean;
   period_month: string;
   created_at: string;

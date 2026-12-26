@@ -29,7 +29,8 @@ interface BillForm {
   custom_name: string;
   icon: OtherBillIcon;
   amount: string;
-  due_day: string;
+  due_date: string;
+  calendar: boolean;
   reminder_days: string;
   recurrence_months: number;
 }
@@ -39,10 +40,16 @@ const emptyForm: BillForm = {
   custom_name: '',
   icon: 'star',
   amount: '',
-  due_day: '',
+  due_date: '',
+  calendar: false,
   reminder_days: '',
   recurrence_months: 1,
 };
+
+function dateValue(b: Bill): string {
+  const due = billDueDate(b.period_month, b.due_day);
+  return due ? `${b.period_month}-${String(due.getDate()).padStart(2, '0')}` : '';
+}
 
 export default function BillsPage() {
   const { t, language, bills, showToast, refreshAll, dataLoading } = useApp();
@@ -55,7 +62,7 @@ export default function BillsPage() {
   const [rowError, setRowError] = useState<string | null>(null);
 
   const current = monthKey();
-  const currentBills = useMemo(() => bills.filter((b) => b.period_month === current), [bills, current]);
+  const currentBills = useMemo(() => bills.filter((b) => b.period_month === current || !b.is_paid), [bills, current]);
 
   const usedOtherNames = useMemo(
     () =>
@@ -85,7 +92,8 @@ export default function BillsPage() {
       custom_name: b.custom_name ?? '',
       icon: b.icon ?? 'star',
       amount: String(Math.round(Number(b.amount))),
-      due_day: b.due_day ? String(b.due_day) : '',
+      due_date: dateValue(b),
+      calendar: b.calendar ?? false,
       reminder_days: b.reminder_days !== null && b.reminder_days !== undefined ? String(b.reminder_days) : '',
       recurrence_months: b.recurrence_months ?? 1,
     });
@@ -94,16 +102,17 @@ export default function BillsPage() {
   }
 
   const amountParsed = parseAmount(form.amount);
-  const dueDayParsed = form.due_day === '' ? null : Number(form.due_day);
+  // An untouched date keeps the stored day (e.g. 31 shown as 30 in a short month).
+  const dueDayParsed =
+    form.due_date === '' ? null : editing && form.due_date === dateValue(editing) ? editing.due_day : Number(form.due_date.slice(8));
   const reminderParsed = form.reminder_days === '' ? null : Number(form.reminder_days);
 
   const typeValid = form.type !== 'other' || form.custom_name.trim().length > 0;
   const amountValid = amountParsed !== null && amountParsed > 0;
-  const dueDayValid = form.due_day === '' || (dueDayParsed !== null && dueDayParsed >= 1 && dueDayParsed <= 31 && Number.isInteger(dueDayParsed));
   const reminderValid =
     form.reminder_days === '' ||
     (reminderParsed !== null && reminderParsed >= 0 && reminderParsed <= 30 && Number.isInteger(reminderParsed) && dueDayParsed !== null);
-  const formValid = typeValid && amountValid && dueDayValid && reminderValid;
+  const formValid = typeValid && amountValid && reminderValid;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -118,12 +127,14 @@ export default function BillsPage() {
         amount: amountParsed,
         due_day: dueDayParsed,
         reminder_days: dueDayParsed !== null ? reminderParsed : null,
+        calendar: dueDayParsed !== null && form.calendar,
+        period_month: form.due_date ? form.due_date.slice(0, 7) : (editing?.period_month ?? current),
         recurrence_months: RECURRENCE_OPTIONS.includes(form.recurrence_months) ? form.recurrence_months : 1,
       };
       if (editing) {
         await updateBill(editing.id, payload);
       } else {
-        await addBill({ ...payload, is_paid: false, period_month: current });
+        await addBill({ ...payload, is_paid: false });
       }
       await refreshAll();
       showToast(t.saved);
@@ -171,6 +182,7 @@ export default function BillsPage() {
           icon: bill.icon,
           amount: bill.amount,
           due_day: bill.due_day,
+          calendar: bill.calendar,
           reminder_days: bill.reminder_days,
           is_paid: false,
           period_month: nextPeriod,
@@ -446,20 +458,16 @@ export default function BillsPage() {
 
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>
-                <label className="block text-sm font-medium text-neutral-700 mb-1.5" htmlFor="dueDay">
-                  {t.dueDay} <span className="text-neutral-400 text-xs">({t.optional})</span>
+                <label className="block text-sm font-medium text-neutral-700 mb-1.5" htmlFor="dueDate">
+                  {language === 'ar' ? 'تاريخ الاستحقاق' : 'Échéance'} <span className="text-neutral-400 text-xs">({t.optional})</span>
                 </label>
                 <input
-                  id="dueDay"
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={form.due_day}
-                  onChange={(e) => setForm((f) => ({ ...f, due_day: e.target.value }))}
-                  placeholder={t.dueDayPlaceholder}
-                  className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  id="dueDate"
+                  type="date"
+                  value={form.due_date}
+                  onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))}
+                  className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-2 py-2.5 text-sm"
                 />
-                <p className="text-[11px] text-neutral-400 mt-1">{t.dueDayHint}</p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-neutral-700 mb-1.5" htmlFor="reminder">
@@ -470,17 +478,28 @@ export default function BillsPage() {
                   type="number"
                   min={0}
                   max={30}
-                  disabled={form.due_day === ''}
+                  disabled={form.due_date === ''}
                   value={form.reminder_days}
                   onChange={(e) => setForm((f) => ({ ...f, reminder_days: e.target.value }))}
                   placeholder={t.reminderPlaceholder}
                   className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-40"
                 />
                 <p className="text-[11px] text-neutral-400 mt-1">
-                  {form.due_day === '' ? t.reminderNeedsDueDay : t.reminderHint}
+                  {form.due_date === '' ? t.reminderNeedsDueDay : t.reminderHint}
                 </p>
               </div>
             </div>
+
+            <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-neutral-700">
+              <input
+                type="checkbox"
+                className="w-5 h-5"
+                disabled={form.due_date === ''}
+                checked={form.due_date !== '' && form.calendar}
+                onChange={(e) => setForm((f) => ({ ...f, calendar: e.target.checked }))}
+              />
+              {language === 'ar' ? 'ضع موعدًا' : 'Fixer un rendez-vous'}
+            </label>
 
             <div className="flex gap-2 mt-5">
               <button

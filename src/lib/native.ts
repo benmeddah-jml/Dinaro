@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { CapacitorCalendar } from '@ebarooni/capacitor-calendar';
 import { billDueDate, formatDA } from './format';
 import { billTypeNames } from './i18n';
 import type { Bill, Language } from './types';
@@ -57,4 +58,45 @@ export async function shareTextFile(filename: string, text: string): Promise<voi
     encoding: Encoding.UTF8,
   });
   await Share.share({ title: filename, files: [uri] });
+}
+
+type Events = Record<string, { id: string; sig: string }>;
+let calendarQueue: Promise<void> = Promise.resolve();
+
+/** Keep one calendar event for every bill that asked for it. */
+export function syncBillCalendar(bills: Bill[], language: Language): void {
+  if (!isNative) return;
+  calendarQueue = calendarQueue.then(() => syncEvents(bills, language)).catch((e) => console.error('Calendar failed', e));
+}
+
+async function syncEvents(bills: Bill[], language: Language) {
+  const events: Events = JSON.parse(localStorage.getItem('calendar_events') || '{}');
+  const wanted = new Map<string, { title: string; start: number }>();
+  for (const bill of bills) {
+    const due = bill.calendar ? billDueDate(bill.period_month, bill.due_day) : null;
+    if (!due) continue;
+    const name = bill.custom_name || billTypeNames[bill.type][language];
+    const title = `${bill.is_paid ? '✓ ' : ''}${name} · ${formatDA(bill.amount)}`;
+    wanted.set(bill.id, { title, start: new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9).getTime() });
+  }
+  const sigOf = (w: { title: string; start: number }) => `${w.title}|${w.start}`;
+  const stale = Object.keys(events).filter((k) => !wanted.has(k) || sigOf(wanted.get(k)!) !== events[k].sig);
+  const missing = [...wanted.keys()].filter((k) => !events[k] || stale.includes(k));
+  if (!stale.length && !missing.length) return;
+
+  const { result } = await CapacitorCalendar.requestFullCalendarAccess();
+  if (result !== 'granted') return;
+  const save = () => localStorage.setItem('calendar_events', JSON.stringify(events));
+  for (const key of stale) {
+    // The person may already have removed the event in the calendar app.
+    await CapacitorCalendar.deleteEvent({ id: events[key].id }).catch(() => undefined);
+    delete events[key];
+    save();
+  }
+  for (const key of missing) {
+    const w = wanted.get(key)!;
+    const { id } = await CapacitorCalendar.createEvent({ title: w.title, startDate: w.start, endDate: w.start + 3600000 });
+    events[key] = { id, sig: sigOf(w) };
+    save();
+  }
 }
