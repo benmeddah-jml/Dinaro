@@ -30,6 +30,11 @@ export interface FixedExpense {
   name?: string;
   amount: number;
   last_changed_month: string | null;
+  /** Missing means 'fixed', so older records keep working. */
+  kind?: 'fixed' | 'occasional';
+  /** Salary cycle ('YYYY-MM' of its 9th) in which it was last paid. */
+  paid_cycle?: string | null;
+  paid_history?: { cycle: string; amount: number }[];
   created_at: string;
   updated_at: string;
 }

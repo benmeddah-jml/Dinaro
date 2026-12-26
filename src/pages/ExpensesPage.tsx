@@ -9,7 +9,9 @@ import {
   addFixedExpense,
   renameFixedExpense,
   deleteFixedExpense,
+  updateFixedExpense,
 } from '@/lib/localStore';
+import { isArchived, isPaid, togglePaid, cycleKey } from '@/lib/expenses';
 import { fixedExpenseIcons } from '@/components/iconMaps';
 import { PageHeader, Card, PrimaryButton, LoadingState } from '@/components/ui';
 
@@ -29,6 +31,7 @@ export default function ExpensesPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [newAmount, setNewAmount] = useState('');
+  const [newKind, setNewKind] = useState<'fixed' | 'occasional'>('fixed');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,7 @@ export default function ExpensesPage() {
       if (e.category === 'custom' && !ordered.some((o) => o.id === e.id)) ordered.push(e);
     }
     void byId;
-    return ordered;
+    return ordered.filter((e) => !isArchived(e));
   }, [fixedExpenses]);
 
   const hasChanges = useMemo(
@@ -120,12 +123,13 @@ export default function ExpensesPage() {
     setBusy(true);
     setError(null);
     try {
-      await addFixedExpense(newName, parsed, monthKey());
+      await addFixedExpense(newName, parsed, monthKey(), newKind);
       await refreshAll();
       showToast(t.saved);
       setShowAdd(false);
       setNewName('');
       setNewAmount('');
+      setNewKind('fixed');
     } catch (err) {
       console.error('Failed to add expense category', err);
       const dup = err instanceof Error && (err.message === 'duplicate' || err.message === 'invalid_name');
@@ -164,6 +168,27 @@ export default function ExpensesPage() {
       setBusy(false);
     }
   }
+
+  const kindName = (k: 'fixed' | 'occasional') =>
+    k === 'fixed' ? (language === 'ar' ? 'ثابت' : 'Fixe') : language === 'ar' ? 'ظرفي' : 'Ponctuel';
+
+  async function change(e: FixedExpense, changes: Partial<FixedExpense>) {
+    setBusy(true);
+    try {
+      await updateFixedExpense(e.id, changes);
+      await refreshAll();
+      showToast(t.saved);
+    } catch (err) {
+      console.error('Failed to update expense', err);
+      showToast(language === 'ar' ? 'تعذر التعديل' : 'Échec de la modification', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const record = fixedExpenses
+    .flatMap((e) => (e.paid_history ?? []).filter((h) => h.cycle < cycleKey()).map((h) => ({ ...h, id: e.id, name: displayName(e) })))
+    .sort((a, b) => b.cycle.localeCompare(a.cycle));
 
   async function handleDelete(e: FixedExpense) {
     if (!window.confirm(t.confirmDelete)) return;
@@ -228,6 +253,18 @@ export default function ExpensesPage() {
             />
             <span className="text-sm font-bold text-neutral-400">DA</span>
           </div>
+          <div className="grid grid-cols-2 gap-1.5 bg-neutral-100 rounded-xl p-1 mt-3">
+            {(['fixed', 'occasional'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setNewKind(k)}
+                className={`rounded-lg py-2 text-sm font-semibold ${newKind === k ? 'bg-white text-blue-700 shadow-sm' : 'text-neutral-500'}`}
+              >
+                {kindName(k)}
+              </button>
+            ))}
+          </div>
           <PrimaryButton
             onClick={handleAdd}
             disabled={busy || !newName.trim() || (parseAmount(newAmount) ?? 0) <= 0}
@@ -280,7 +317,7 @@ export default function ExpensesPage() {
                   </div>
                 ) : (
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-neutral-900 truncate">{displayName(e)}</p>
+                    <p className={`text-sm font-semibold truncate ${isPaid(e) ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>{displayName(e)}</p>
                     <p className="text-xs text-neutral-500 mt-0.5">
                       {t.lastChange}: {monthLabel(e.last_changed_month)}
                     </p>
@@ -321,10 +358,41 @@ export default function ExpensesPage() {
                 />
                 <span className="text-sm font-bold text-neutral-400">DA</span>
               </div>
+              <div className="mt-2 flex items-center justify-between">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => change(e, { kind: e.kind === 'occasional' ? 'fixed' : 'occasional' })}
+                  className={`text-xs rounded-full px-3 py-1 ${e.kind === 'occasional' ? 'bg-amber-50 text-amber-700' : 'bg-neutral-100 text-neutral-600'}`}
+                >
+                  {kindName(e.kind ?? 'fixed')} ⇄
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => change(e, togglePaid(e))}
+                  className={`inline-flex items-center gap-1 text-xs font-semibold rounded-lg px-3 py-1.5 ${isPaid(e) ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'}`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  {language === 'ar' ? 'مدفوع' : 'Payé'}
+                </button>
+              </div>
             </Card>
           );
         })}
       </div>
+
+      {record.length > 0 && (
+        <details className="mt-4 text-sm">
+          <summary className="font-semibold text-neutral-700 py-2">{language === 'ar' ? 'سجل الدورات السابقة' : 'Cycles précédents'}</summary>
+          {record.map((r) => (
+            <div key={r.id + r.cycle} className="flex justify-between gap-2 py-1.5 text-neutral-500">
+              <span className="truncate">{r.name} ({monthLabel(r.cycle)})</span>
+              <span dir="ltr">{formatDA(r.amount)}</span>
+            </div>
+          ))}
+        </details>
+      )}
 
       <Card className="mt-5 p-4">
         <div className="flex items-center justify-between">

@@ -1,3 +1,4 @@
+import { isArchived } from './expenses';
 import { STORE_BILLS, STORE_DEBTS, STORE_FIXED, dbDelete, dbGet, dbGetAll, dbPut, dbPutUnique, dbReplaceAll, newId } from './db';
 import type { Bill, Debt, FixedExpense } from './types';
 
@@ -151,7 +152,7 @@ export function shiftPeriod(periodMonth: string, months: number): string {
 
 // ---------- Flexible fixed expenses ----------
 
-export async function addFixedExpense(name: string, amount: number, lastChangedMonth: string): Promise<FixedExpense> {
+export async function addFixedExpense(name: string, amount: number, lastChangedMonth: string, kind: 'fixed' | 'occasional' = 'fixed'): Promise<FixedExpense> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('invalid_name');
   const now = new Date().toISOString();
@@ -161,6 +162,7 @@ export async function addFixedExpense(name: string, amount: number, lastChangedM
     name: trimmed,
     amount,
     last_changed_month: lastChangedMonth,
+    kind,
     created_at: now,
     updated_at: now,
   };
@@ -168,6 +170,7 @@ export async function addFixedExpense(name: string, amount: number, lastChangedM
     STORE_FIXED,
     row,
     (existing, candidate) =>
+      !isArchived(existing) &&
       normalizeName(existing.name ?? existing.category) === normalizeName(candidate.name ?? candidate.category),
   );
   const confirmed = await dbGet<FixedExpense>(STORE_FIXED, row.id);

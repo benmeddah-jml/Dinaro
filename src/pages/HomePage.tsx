@@ -1,3 +1,4 @@
+import { isArchived } from '@/lib/expenses';
 import { useMemo } from 'react';
 import { useApp } from '@/lib/useApp';
 import { formatDA, billDueDate, calendarDaysUntil, monthKey, shiftMonth } from '@/lib/format';
@@ -23,7 +24,7 @@ export default function HomePage() {
 
   const totals = useMemo(() => {
     const current = monthKey(today);
-    const fixedTotal = fixedExpenses.reduce((s, e) => s + Number(e.amount), 0);
+    const fixedTotal = fixedExpenses.filter((e) => !isArchived(e)).reduce((s, e) => s + Number(e.amount), 0);
     const currentBills = bills.filter((b) => b.period_month === current);
     const billsTotal = currentBills.reduce((s, b) => s + Number(b.amount), 0);
     const debtsTotal = debts
