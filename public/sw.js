@@ -1,61 +1,54 @@
-const CACHE = 'maliti-v2';
+const CACHE = 'dinaro-v3';
+
+// Cache the page's hashed JS/CSS first, then the page itself.
+async function refreshShell() {
+  const cache = await caches.open(CACHE);
+  const response = await fetch('/', { cache: 'no-cache' });
+  if (!response.ok) return;
+  const html = await response.clone().text();
+  const assets = [...new Set(html.match(/\/assets\/[^"']+/g) || [])];
+  await cache.addAll(assets);
+  await cache.put('/', response);
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(['/']).catch(() => undefined)),
-  );
-  self.skipWaiting();
+  event.waitUntil(refreshShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
-    ),
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
+async function fromNetwork(request) {
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(CACHE);
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // App shell and code: network-first so updates reach installed phones,
-  // falling back to the cached copy when offline.
-  const isShell =
-    event.request.mode === 'navigate' ||
-    /\.(js|css|html|svg|webmanifest|png|ico)$/.test(url.pathname);
-
-  if (isShell) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() =>
-          caches.match(event.request).then((cached) => cached || caches.match('/')),
-        ),
-    );
+  if (request.mode === 'navigate') {
+    // Open instantly from cache; an update is picked up on the next launch.
+    const update = refreshShell().catch(() => undefined);
+    event.waitUntil(update);
+    event.respondWith(caches.match('/').then((cached) => cached || fetch(request)));
     return;
   }
 
-  // Other same-origin assets: cache-first with background refresh.
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached || Response.error());
-      return cached || network;
-    }),
-  );
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(caches.match(request).then((cached) => cached || fromNetwork(request)));
+    return;
+  }
+
+  event.respondWith(fromNetwork(request).catch(() => caches.match(request).then((c) => c || Response.error())));
 });

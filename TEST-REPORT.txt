@@ -1,0 +1,15 @@
+Dinaro - verification report (2026-12-24)
+Source SHA-256: 007fdabceb665560f8992cadb20e49b6c64f6e35ee0bd9af040f09c3db41433b
+Repair-kit hash gate: PASS; matches source exactly.
+Original ZIP integrity: PASS; generated ZIP integrity: PASS.
+Patch applied to format.ts, ExpensesPage.tsx, tests/store.test.mjs.
+Static checks of expense draft fallback and parser guard: PASS (4 assertions).
+Isolated TypeScript compilation of format.ts: PASS.
+Actual parseAmount execution: PASS (6/6 cases: undefined, null, empty, spaced number, zero, negative).
+JavaScript syntax check of tests/store.test.mjs: PASS.
+Python syntax check of browser_expenses.py: PASS.
+Full npm test, typecheck, lint and build: NOT VERIFIED. npm dependency installation failed/timed out due unavailable registry/cache; subsequent commands failed due missing packages.
+Browser tests (8) and real phone/IndexedDB tests: NOT RUN. No claim of runtime success.
+Workflow: replaced malformed local workflow entries in source ZIP with repair-kit workflow main.yml. GitHub remote untouched. Browser test file added, not wired into workflow.
+The original repair-kit report claiming 27/27 and 8/8 was not evidence and has been replaced with this report.
+No original source or remote files deleted or modified.

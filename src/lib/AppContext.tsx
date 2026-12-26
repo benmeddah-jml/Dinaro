@@ -8,6 +8,7 @@ import {
 import { translations } from './i18n';
 import type { Bill, Debt, FixedExpense, Language } from './types';
 import { loadAll } from './localStore';
+import { syncBillReminders } from './native';
 import { AppContext, type Toast } from './appContext';
 
 function detectLanguage(): Language {
@@ -41,7 +42,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     try {
+      const start = performance.now();
       const data = await loadAll();
+      console.info(`[perf] loadAll ${Math.round(performance.now() - start)} ms, ready at ${Math.round(performance.now())} ms`);
       setFixedExpenses(data.fixedExpenses);
       setBills(data.bills);
       setDebts(data.debts);
@@ -60,6 +63,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await refreshAll();
     })();
   }, [refreshAll]);
+
+  useEffect(() => {
+    if (!dataLoading) syncBillReminders(bills, language);
+  }, [bills, language, dataLoading]);
 
   const value = useMemo(
     () => ({

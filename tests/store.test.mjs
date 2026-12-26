@@ -9,7 +9,7 @@ async function loadModules() {
   const esbuild = await import('esbuild');
   await esbuild.build({
     stdin: {
-      contents: `export * from '${process.cwd()}/src/lib/localStore.ts'; export { dbGetAll } from '${process.cwd()}/src/lib/db.ts'; export { calendarDaysUntil, billDueDate } from '${process.cwd()}/src/lib/format.ts';`,
+      contents: `export * from '${process.cwd()}/src/lib/localStore.ts'; export { dbGetAll } from '${process.cwd()}/src/lib/db.ts'; export { calendarDaysUntil, billDueDate, parseAmount } from '${process.cwd()}/src/lib/format.ts';`,
       loader: 'ts',
       resolveDir: `${process.cwd()}/src/lib`,
     },
@@ -32,6 +32,15 @@ const m = await loadModules();
 const BILL = (over = {}) => ({
   type: 'electricity', custom_name: null, icon: null, amount: 4200,
   due_day: 15, reminder_days: 3, is_paid: false, period_month: '2026-12', ...over,
+});
+
+await check('amount parser tolerates uninitialized expense drafts', async () => {
+  assert.equal(m.parseAmount(undefined), null);
+  assert.equal(m.parseAmount(null), null);
+  assert.equal(m.parseAmount(''), null);
+  assert.equal(m.parseAmount('6 400'), 6400);
+  assert.equal(m.parseAmount('0'), 0);
+  assert.equal(m.parseAmount('-1'), null);
 });
 
 await check('open + loadAll (empty)', async () => {

@@ -23,7 +23,7 @@ const LEGACY: { category: 'food' | 'work' | 'clothes'; icon: typeof fixedExpense
 export default function ExpensesPage() {
   const { t, language, fixedExpenses, showToast, refreshAll, dataLoading } = useApp();
 
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -62,7 +62,8 @@ export default function ExpensesPage() {
     () =>
       rows.some((e) => {
         const storedVal = String(Math.round(Number(e.amount)));
-        return (drafts[e.id] || '') !== storedVal && (drafts[e.id] ?? '').trim() !== '';
+        const draft = drafts[e.id] ?? storedVal;
+        return draft !== storedVal && draft.trim() !== '';
       }),
     [drafts, rows],
   );
@@ -95,7 +96,7 @@ export default function ExpensesPage() {
       const nowMonth = monthKey();
       for (const e of rows) {
         const storedVal = String(Math.round(Number(e.amount)));
-        const draftVal = (drafts[e.id] ?? '').trim();
+        const draftVal = (drafts[e.id] ?? storedVal).trim();
         if (draftVal === storedVal) continue;
         const parsed = parseAmount(draftVal);
         if (parsed === null) continue;
@@ -310,7 +311,7 @@ export default function ExpensesPage() {
                   type="text"
                   inputMode="numeric"
                   dir="ltr"
-                  value={drafts[e.id] ?? ''}
+                  value={drafts[e.id] ?? String(Math.round(Number(e.amount)))}
                   onChange={(ev) => {
                     const v = ev.target.value.replace(/[^\d\s]/g, '');
                     setDrafts((d) => ({ ...d, [e.id]: v }));

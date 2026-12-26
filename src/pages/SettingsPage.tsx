@@ -4,13 +4,18 @@ import { useApp } from '@/lib/useApp';
 import { PageHeader, Card } from '@/components/ui';
 import type { Language } from '@/lib/types';
 import { createBackup, parseBackup, restoreBackup } from '@/lib/localStore';
+import { isNative, shareTextFile } from '@/lib/native';
 
 export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
   const { t, language, setLanguage, showToast, refreshAll } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [backupBusy, setBackupBusy] = useState(false);
 
-  function downloadBackupFile(backup: unknown, filename: string) {
+  async function downloadBackupFile(backup: unknown, filename: string) {
+    if (isNative) {
+      await shareTextFile(filename, JSON.stringify(backup, null, 2));
+      return;
+    }
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -27,7 +32,7 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
     try {
       const backup = await createBackup();
       const date = backup.exportedAt.slice(0, 10);
-      downloadBackupFile(backup, `dinaro-backup-${date}.json`);
+      await downloadBackupFile(backup, `dinaro-backup-${date}.json`);
       showToast(t.backupExported);
     } catch (error) {
       console.error('Failed to export backup', error);
@@ -46,7 +51,7 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
       if (!window.confirm(t.backupRestoreConfirm)) return;
 
       const safetyBackup = await createBackup();
-      downloadBackupFile(
+      await downloadBackupFile(
         safetyBackup,
         `dinaro-safety-backup-${safetyBackup.exportedAt.slice(0, 10)}.json`,
       );

@@ -8,7 +8,8 @@ export function formatDA(amount: number | string | null | undefined): string {
 }
 
 /** Parse user input that may use space or comma as separators. */
-export function parseAmount(input: string): number | null {
+export function parseAmount(input: string | null | undefined): number | null {
+  if (input == null) return null;
   const cleaned = input.replace(/\s|,/g, '');
   if (!cleaned) return null;
   const n = Number(cleaned);

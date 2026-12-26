@@ -13,6 +13,11 @@
   }
 }
 
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 html {
   -webkit-tap-highlight-color: transparent;
 }

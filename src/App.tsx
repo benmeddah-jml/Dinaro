@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Home, ReceiptText, FileText, HandCoins, Settings } from 'lucide-react';
 import { AppProvider } from '@/lib/AppContext';
 import { useApp } from '@/lib/useApp';
@@ -19,9 +19,15 @@ const NAV: { key: Screen; icon: typeof Home; labelKey: 'home' | 'expenses' | 'bi
   { key: 'settings', icon: Settings, labelKey: 'settings' },
 ];
 
+function savedScreen(): Screen {
+  const s = sessionStorage.getItem('screen') as Screen | null;
+  return s && (s === 'archive' || NAV.some((n) => n.key === s)) ? s : 'home';
+}
+
 function Shell() {
   const { t, dir, dataLoading } = useApp();
-  const [screen, setScreen] = useState<Screen>('home');
+  const [screen, setScreen] = useState<Screen>(savedScreen);
+  useEffect(() => sessionStorage.setItem('screen', screen), [screen]);
   const [debtsKey, setDebtsKey] = useState(0);
 
   if (dataLoading) {
