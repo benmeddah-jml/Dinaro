@@ -5,7 +5,19 @@ import { Share } from '@capacitor/share';
 import { CapacitorCalendar } from '@ebarooni/capacitor-calendar';
 import { billDueDate, formatDA } from './format';
 import { billTypeNames } from './i18n';
-import type { Bill, Language } from './types';
+import type { Bill, BillType, Language } from './types';
+
+/** Symbol and calendar color of each bill type. */
+const BILL_STYLE: Record<BillType, [string, string]> = {
+  electricity: ['⚡', '#FDD835'],
+  water: ['💧', '#1E88E5'],
+  internet: ['🌐', '#8E24AA'],
+  phone: ['📱', '#43A047'],
+  rent: ['🏠', '#6D4C41'],
+  bank_interest: ['🏦', '#546E7A'],
+  charity: ['🤲', '#D81B60'],
+  other: ['📌', '#FB8C00'],
+};
 
 export const isNative = Capacitor.isNativePlatform();
 
@@ -71,15 +83,16 @@ export function syncBillCalendar(bills: Bill[], language: Language): void {
 
 async function syncEvents(bills: Bill[], language: Language) {
   const events: Events = JSON.parse(localStorage.getItem('calendar_events') || '{}');
-  const wanted = new Map<string, { title: string; start: number }>();
+  const wanted = new Map<string, { title: string; start: number; color: string }>();
   for (const bill of bills) {
     const due = bill.calendar ? billDueDate(bill.period_month, bill.due_day) : null;
     if (!due) continue;
     const name = bill.custom_name || billTypeNames[bill.type][language];
-    const title = `${bill.is_paid ? '✓ ' : ''}${name} · ${formatDA(bill.amount)}`;
-    wanted.set(bill.id, { title, start: new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9).getTime() });
+    const [symbol, color] = BILL_STYLE[bill.type];
+    const title = `${bill.is_paid ? '✓ ' : ''}${symbol} ${name} · ${formatDA(bill.amount)}`;
+    wanted.set(bill.id, { title, color, start: new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9).getTime() });
   }
-  const sigOf = (w: { title: string; start: number }) => `${w.title}|${w.start}`;
+  const sigOf = (w: { title: string; start: number; color: string }) => `${w.title}|${w.start}|${w.color}`;
   const stale = Object.keys(events).filter((k) => !wanted.has(k) || sigOf(wanted.get(k)!) !== events[k].sig);
   const missing = [...wanted.keys()].filter((k) => !events[k] || stale.includes(k));
   if (!stale.length && !missing.length) return;
@@ -95,7 +108,7 @@ async function syncEvents(bills: Bill[], language: Language) {
   }
   for (const key of missing) {
     const w = wanted.get(key)!;
-    const { id } = await CapacitorCalendar.createEvent({ title: w.title, startDate: w.start, endDate: w.start + 3600000 });
+    const { id } = await CapacitorCalendar.createEvent({ title: w.title, color: w.color, startDate: w.start, endDate: w.start + 3600000 });
     events[key] = { id, sig: sigOf(w) };
     save();
   }
