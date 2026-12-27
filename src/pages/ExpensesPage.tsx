@@ -1,4 +1,4 @@
-import { EXPENSE_ICONS } from '@/lib/icons';
+import { EXPENSE_ICONS, iconOf } from '@/lib/icons';
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Pencil, Check, X, Loader2 } from 'lucide-react';
 import { useApp } from '@/lib/useApp';
@@ -335,12 +335,21 @@ export default function ExpensesPage() {
       <div className="space-y-3">
         {rows.map((e) => {
           const isLegacy = e.category !== 'custom';
-          const Icon = isLegacy ? fixedExpenseIcons[e.category as 'food' | 'work' | 'clothes'] : fixedExpenseIcons.food;
           return (
             <Card key={e.id} className="p-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                  <Icon className="w-5 h-5" />
+                <div className="relative w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <span className="text-xl">{iconOf(e)}</span>
+                  <select
+                    aria-label={language === 'ar' ? 'الأيقونة' : 'Icône'}
+                    value={iconOf(e)}
+                    disabled={busy}
+                    onChange={(ev) => change(e, { icon: ev.target.value })}
+                    className="absolute inset-0 w-full h-full opacity-0"
+                  >
+                    <option value="" disabled>…</option>
+                    {EXPENSE_ICONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
+                  </select>
                 </div>
                 {renamingId === e.id ? (
                   <div className="flex-1 flex items-center gap-1.5 min-w-0">
@@ -369,17 +378,7 @@ export default function ExpensesPage() {
                   </div>
                 ) : (
                   <div className="flex-1 min-w-0">
-                    <select
-                  aria-label={language === 'ar' ? 'الأيقونة' : 'Icône'}
-                  value={e.icon ?? ''}
-                  disabled={busy}
-                  onChange={(ev) => change(e, { icon: ev.target.value })}
-                  className="appearance-none bg-transparent text-xl"
-                >
-                  <option value="">➕</option>
-                  {EXPENSE_ICONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
-                </select>
-                <p className={`text-sm font-semibold truncate ${isPaid(e) ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>{displayName(e)}</p>
+                    <p className={`text-sm font-semibold truncate ${isPaid(e) ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>{displayName(e)}</p>
                     <p className="text-xs text-neutral-500 mt-0.5">
                       {t.lastChange}: {monthLabel(e.last_changed_month)}
                     </p>
