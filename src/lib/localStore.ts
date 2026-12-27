@@ -152,7 +152,7 @@ export function shiftPeriod(periodMonth: string, months: number): string {
 
 // ---------- Flexible fixed expenses ----------
 
-export async function addFixedExpense(name: string, amount: number, lastChangedMonth: string, kind: 'fixed' | 'occasional' = 'fixed', mode: 'pay' | 'consume' = 'pay'): Promise<FixedExpense> {
+export async function addFixedExpense(name: string, amount: number, lastChangedMonth: string, kind: 'fixed' | 'occasional' = 'fixed', mode: 'pay' | 'consume' = 'pay', icon = '💰'): Promise<FixedExpense> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('invalid_name');
   const now = new Date().toISOString();
@@ -164,6 +164,7 @@ export async function addFixedExpense(name: string, amount: number, lastChangedM
     last_changed_month: lastChangedMonth,
     kind,
     mode,
+    icon,
     created_at: now,
     updated_at: now,
   };

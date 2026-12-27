@@ -37,6 +37,7 @@ export interface FixedExpense {
   paid_history?: { cycle: string; amount: number }[];
   /** Missing means 'pay': paid in one go. 'consume': spent bit by bit. */
   mode?: 'pay' | 'consume';
+  icon?: string;
   spends?: { id: string; amount: number; note: string; date: string; cycle: string }[];
   created_at: string;
   updated_at: string;

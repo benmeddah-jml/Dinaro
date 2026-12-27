@@ -25,15 +25,7 @@ jobs:
             sed -i "s|</manifest>|    <uses-permission android:name=\"android.permission.$p\" />\n</manifest>|" $m
           done
       - name: App icon
-        run: |
-          res=android/app/src/main/res
-          rm -rf $res/mipmap-anydpi-v26
-          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            for n in ic_launcher ic_launcher_round; do
-              cp public/icon-192.png $res/mipmap-${d%:*}/$n.png
-            done
-          done
-      - run: mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
+        run: cp -r ci/res/. android/app/src/main/res/
       - name: Fixed signing key
         run: |
           cat >> android/app/build.gradle <<'GRADLE'

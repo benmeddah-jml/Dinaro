@@ -5,7 +5,8 @@ import { PageHeader, Card } from '@/components/ui';
 import type { Language } from '@/lib/types';
 import { createBackup, parseBackup, restoreBackup } from '@/lib/localStore';
 import { updateFixedExpense } from '@/lib/localStore';
-import { salaryDay, remapPaid } from '@/lib/expenses';
+import { loadSavings, saveSavings } from '@/lib/savings';
+import { salaryDay, remapPaid, cycleKey } from '@/lib/expenses';
 import { isNative, shareTextFile } from '@/lib/native';
 
 export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
@@ -18,6 +19,10 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
         const changes = remapPaid(e, day, next);
         if (changes) await updateFixedExpense(e.id, changes);
       }
+      const from = cycleKey(new Date(), day);
+      const to = cycleKey(new Date(), next);
+      const savings = loadSavings();
+      saveSavings({ ...savings, entries: savings.entries.map((x) => (x.cycle === from ? { ...x, cycle: to } : x)) });
       localStorage.setItem('salary_day', String(next));
       setDay(next);
       await refreshAll();
@@ -30,7 +35,8 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [backupBusy, setBackupBusy] = useState(false);
 
-  async function downloadBackupFile(backup: unknown, filename: string) {
+  async function downloadBackupFile(data: object, filename: string) {
+    const backup = { ...data, savings: loadSavings() };
     if (isNative) {
       await shareTextFile(filename, JSON.stringify(backup, null, 2));
       return;
@@ -78,6 +84,8 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
       if (!window.confirm(t.backupSafetyConfirm)) return;
 
       await restoreBackup(backup);
+      const { savings } = JSON.parse(text);
+      if (savings && typeof savings.target === 'number' && Array.isArray(savings.entries)) saveSavings(savings);
       await refreshAll();
       showToast(t.backupRestored);
     } catch (error) {

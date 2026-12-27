@@ -1,3 +1,4 @@
+import Savings from '@/components/Savings';
 import { isArchived, togglePaid, toPay, paidSoFar, cycleKey, cycleStart, cycleEnd } from '@/lib/expenses';
 import { updateFixedExpense } from '@/lib/localStore';
 import { fixedExpenseCategoryNames } from '@/lib/i18n';
@@ -119,6 +120,8 @@ export default function HomePage() {
         </div>
       </div>
 
+      <Savings />
+
       {unpaidExpenses.length > 0 && (
         <section>
           <h2 className="text-base font-semibold text-neutral-900 mb-3">{language === 'ar' ? 'المصاريف' : 'Dépenses'}</h2>
@@ -126,6 +129,7 @@ export default function HomePage() {
             {unpaidExpenses.map((e) => (
               <Card key={e.id} className="flex items-center gap-3 p-4">
                 <p className="flex-1 min-w-0 truncate text-sm font-semibold text-neutral-900">
+                  {e.icon ? `${e.icon} ` : ''}
                   {e.category === 'custom' ? e.name : fixedExpenseCategoryNames[e.category][language]}
                 </p>
                 <span className="text-sm font-bold text-neutral-900" dir="ltr">{formatDA(toPay(e))}</span>

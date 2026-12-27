@@ -1,3 +1,4 @@
+import { EXPENSE_ICONS } from '@/lib/icons';
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Pencil, Check, X, Loader2 } from 'lucide-react';
 import { useApp } from '@/lib/useApp';
@@ -32,6 +33,7 @@ export default function ExpensesPage() {
   const [newName, setNewName] = useState('');
   const [newAmount, setNewAmount] = useState('');
   const [newMode, setNewMode] = useState<'pay' | 'consume'>('pay');
+  const [newIcon, setNewIcon] = useState(EXPENSE_ICONS[0]);
   const [spendId, setSpendId] = useState<string | null>(null);
   const [spendAmount, setSpendAmount] = useState('');
   const [spendNote, setSpendNote] = useState('');
@@ -127,7 +129,7 @@ export default function ExpensesPage() {
     setBusy(true);
     setError(null);
     try {
-      await addFixedExpense(newName, parsed, monthKey(), newKind, newMode);
+      await addFixedExpense(newName, parsed, monthKey(), newKind, newMode, newIcon);
       await refreshAll();
       showToast(t.saved);
       setShowAdd(false);
@@ -135,6 +137,7 @@ export default function ExpensesPage() {
       setNewAmount('');
       setNewKind('fixed');
       setNewMode('pay');
+      setNewIcon(EXPENSE_ICONS[0]);
     } catch (err) {
       console.error('Failed to add expense category', err);
       const dup = err instanceof Error && (err.message === 'duplicate' || err.message === 'invalid_name');
@@ -301,6 +304,19 @@ export default function ExpensesPage() {
               </button>
             ))}
           </div>
+          <div className="mt-3 grid grid-cols-6 gap-1.5">
+            {EXPENSE_ICONS.map((ic) => (
+              <button
+                key={ic}
+                type="button"
+                aria-pressed={newIcon === ic}
+                onClick={() => setNewIcon(ic)}
+                className={`rounded-lg border py-2 text-lg ${newIcon === ic ? 'border-blue-600 bg-blue-50' : 'border-neutral-200'}`}
+              >
+                {ic}
+              </button>
+            ))}
+          </div>
           <PrimaryButton
             onClick={handleAdd}
             disabled={busy || !newName.trim() || (parseAmount(newAmount) ?? 0) <= 0}
@@ -353,7 +369,17 @@ export default function ExpensesPage() {
                   </div>
                 ) : (
                   <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-semibold truncate ${isPaid(e) ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>{displayName(e)}</p>
+                    <select
+                  aria-label={language === 'ar' ? 'الأيقونة' : 'Icône'}
+                  value={e.icon ?? ''}
+                  disabled={busy}
+                  onChange={(ev) => change(e, { icon: ev.target.value })}
+                  className="appearance-none bg-transparent text-xl"
+                >
+                  <option value="">➕</option>
+                  {EXPENSE_ICONS.map((ic) => <option key={ic} value={ic}>{ic}</option>)}
+                </select>
+                <p className={`text-sm font-semibold truncate ${isPaid(e) ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>{displayName(e)}</p>
                     <p className="text-xs text-neutral-500 mt-0.5">
                       {t.lastChange}: {monthLabel(e.last_changed_month)}
                     </p>
