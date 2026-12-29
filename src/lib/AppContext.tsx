@@ -8,7 +8,7 @@ import {
 import { translations } from './i18n';
 import type { Bill, Debt, FixedExpense, Language } from './types';
 import { loadAll } from './localStore';
-import { syncBillReminders, syncBillCalendar } from './native';
+import { syncBillReminders, syncBillCalendar, askNotificationPermission } from './native';
 import { AppContext, type Toast } from './appContext';
 
 function detectLanguage(): Language {
@@ -66,10 +66,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!dataLoading) {
-      syncBillReminders(bills, language);
+      syncBillReminders(bills, debts, language);
       syncBillCalendar(bills, language);
     }
-  }, [bills, language, dataLoading]);
+  }, [bills, debts, language, dataLoading]);
+
+  useEffect(() => {
+    void askNotificationPermission().catch((e) => console.error('Permission request failed', e));
+  }, []);
 
   const value = useMemo(
     () => ({

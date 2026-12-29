@@ -19,6 +19,22 @@ const NAV: { key: Screen; icon: typeof Home; labelKey: 'home' | 'expenses' | 'bi
   { key: 'settings', icon: Settings, labelKey: 'settings' },
 ];
 
+function Intro() {
+  const [show, setShow] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setShow(false), 1800);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!show) return null;
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-2 bg-white">
+      <img src="/icon-512.png" alt="" className="w-40 h-40" />
+      <p className="text-3xl font-bold text-blue-900">Dinaro</p>
+      <p className="text-xs text-neutral-500" dir="ltr">Developed by Djamel Benmeddah</p>
+    </div>
+  );
+}
+
 function savedScreen(): Screen {
   const s = sessionStorage.getItem('screen') as Screen | null;
   return s && (s === 'archive' || NAV.some((n) => n.key === s)) ? s : 'home';
@@ -52,7 +68,7 @@ function Shell() {
         {screen === 'bills' && <BillsPage />}
         {screen === 'debts' && <DebtsPage key={debtsKey} />}
         {screen === 'archive' && <DebtsPage key={`archive-${debtsKey}`} initialTab="archive" initialArchive />}
-        {screen === 'settings' && <SettingsPage goArchive={() => go('archive')} />}
+        {screen === 'settings' && <SettingsPage />}
       </div>
 
       <nav className="fixed bottom-0 inset-x-0 z-30">
@@ -86,6 +102,7 @@ function Shell() {
 export default function App() {
   return (
     <AppProvider>
+      <Intro />
       <Shell />
     </AppProvider>
   );

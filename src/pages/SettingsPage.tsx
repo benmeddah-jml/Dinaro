@@ -1,4 +1,4 @@
-import { Languages, Coins, Archive, Download, Upload, CalendarDays } from 'lucide-react';
+import { Languages, Coins, Download, Upload, CalendarDays } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useApp } from '@/lib/useApp';
 import { PageHeader, Card } from '@/components/ui';
@@ -9,7 +9,7 @@ import { loadSavings, saveSavings } from '@/lib/savings';
 import { salaryDay, remapPaid, cycleKey } from '@/lib/expenses';
 import { isNative, shareTextFile } from '@/lib/native';
 
-export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
+export default function SettingsPage() {
   const { t, language, setLanguage, showToast, refreshAll, fixedExpenses } = useApp();
   const [day, setDay] = useState(salaryDay);
 
@@ -38,7 +38,11 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
   async function downloadBackupFile(data: object, filename: string) {
     const backup = { ...data, savings: loadSavings() };
     if (isNative) {
-      await shareTextFile(filename, JSON.stringify(backup, null, 2));
+      try {
+        await shareTextFile(filename, JSON.stringify(backup, null, 2));
+      } catch (error) {
+        if (!String(error).toLowerCase().includes('cancel')) throw error;
+      }
       return;
     }
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -193,7 +197,7 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json,.json"
+            accept={isNative ? undefined : 'application/json,.json'}
             className="hidden"
             onChange={(event) => {
               const file = event.target.files?.[0];
@@ -202,15 +206,7 @@ export default function SettingsPage({ goArchive }: { goArchive: () => void }) {
           />
         </Card>
 
-        <button type="button" onClick={goArchive} className="w-full text-start">
-          <Card className="p-4 flex items-center gap-3 hover:bg-neutral-50 transition">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Archive className="w-5 h-5" />
-            </div>
-            <p className="flex-1 text-sm font-semibold text-neutral-900">{t.debtsArchiveLink}</p>
-            <span className="text-neutral-400 text-lg">{language === 'ar' ? '‹' : '›'}</span>
-          </Card>
-        </button>
+        <img src="/signature.png" alt="Developed by Djamel Benmeddah" className="block w-full h-auto rounded-2xl" />
       </div>
     </div>
   );

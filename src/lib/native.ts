@@ -5,7 +5,7 @@ import { Share } from '@capacitor/share';
 import { CapacitorCalendar } from '@ebarooni/capacitor-calendar';
 import { billDueDate, formatDA } from './format';
 import { billTypeNames } from './i18n';
-import type { Bill, BillType, Language } from './types';
+import type { Bill, BillType, Debt, Language } from './types';
 
 /** Symbol and calendar color of each bill type. */
 const BILL_STYLE: Record<BillType, [string, string]> = {
@@ -30,12 +30,39 @@ function notificationId(id: string): number {
 let queue: Promise<void> = Promise.resolve();
 
 /** Replace all scheduled bill reminders with ones matching the current bills. */
-export function syncBillReminders(bills: Bill[], language: Language): void {
+export function syncBillReminders(bills: Bill[], debts: Debt[], language: Language): void {
   if (!isNative) return;
-  queue = queue.then(() => schedule(bills, language)).catch((e) => console.error('Reminders failed', e));
+  queue = queue.then(() => schedule(bills, debts, language)).catch((e) => console.error('Reminders failed', e));
 }
 
-async function schedule(bills: Bill[], language: Language) {
+/** Ask once at launch so later reminders can be delivered. */
+export async function askNotificationPermission(): Promise<void> {
+  if (!isNative) return;
+  const { display } = await LocalNotifications.checkPermissions();
+  if (display.startsWith('prompt')) await LocalNotifications.requestPermissions();
+}
+
+/** One reminder the day before a debt is due and one on the day, at 9:00. */
+function debtReminders(debts: Debt[], language: Language) {
+  return debts.flatMap((debt) => {
+    if (debt.is_settled || !debt.due_date) return [];
+    const [y, m, d] = debt.due_date.split('-').map(Number);
+    const mine = debt.direction === 'owed_by_me';
+    const title = language === 'ar' ? (mine ? 'موعد تسديد دين' : 'موعد استلام دين') : mine ? 'Dette à payer' : 'Dette à recevoir';
+    return [1, 0].flatMap((before) => {
+      const at = new Date(y, m - 1, d - before, 9, 0);
+      if (at.getTime() <= Date.now()) return [];
+      return [{
+        id: notificationId(`${debt.id}-${before}`),
+        title,
+        body: `${debt.person_name} · ${formatDA(debt.amount)} · ${d}/${m}`,
+        schedule: { at, allowWhileIdle: true },
+      }];
+    });
+  });
+}
+
+async function schedule(bills: Bill[], debts: Debt[], language: Language) {
   const { notifications: pending } = await LocalNotifications.getPending();
   if (pending.length) await LocalNotifications.cancel({ notifications: pending });
 
@@ -54,6 +81,7 @@ async function schedule(bills: Bill[], language: Language) {
       schedule: { at, allowWhileIdle: true },
     }];
   });
+  upcoming.push(...debtReminders(debts, language));
   if (!upcoming.length) return;
 
   let { display } = await LocalNotifications.checkPermissions();
